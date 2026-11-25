@@ -11,11 +11,13 @@ from urllib.parse import urljoin, urlparse
 import orjson
 import zstandard
 
+from vunnel.tool import fixdate
 from vunnel.utils import hasher
 from vunnel.utils import http_wrapper as http
 
 if TYPE_CHECKING:
     from collections.abc import Generator
+    from types import TracebackType
     from typing import Any
 
     from vunnel.workspace import Workspace
@@ -51,22 +53,30 @@ class _CappedTarInfo(tarfile.TarInfo):
 class Manager:
     __file_name__ = "cve5.tar.zst"
 
-    def __init__(
+    def __init__(  # noqa: PLR0913
         self,
         url: str,
         workspace: Workspace,
         download_timeout: int = 125,
         user_agent: str | None = None,
         logger: logging.Logger | None = None,
+        fixdater: fixdate.Finder | None = None,
     ):
         self.url = url
         self.urls = [url]
         self.workspace = workspace
         self.download_timeout = download_timeout
         self.user_agent = user_agent
+        self.fixdater = fixdater or fixdate.default_finder(workspace)
         if not logger:
             logger = logging.getLogger(self.__class__.__name__)
         self.logger = logger
+
+    def __enter__(self) -> Manager:
+        return self
+
+    def __exit__(self, exc_type: type[BaseException] | None, exc_val: BaseException | None, exc_tb: TracebackType | None) -> None:
+        self.fixdater.__exit__(exc_type, exc_val, exc_tb)
 
     def _manifest(self) -> tuple[str, str]:
         """fetch the manifest at self.url and return (archive url, expected labeled digest)."""
@@ -101,7 +111,11 @@ class Manager:
         return path, archive_url
 
     def get(self) -> Generator[tuple[str, dict[str, Any]]]:
-        """download the archive named by the manifest and yield (identifier, record) for each CVE-*.json member, unchanged."""
+        """download the archive named by the manifest and yield (identifier, record) for each CVE-*.json member.
+
+        Records are unchanged apart from the x_observedFixDates lists added to their containers.
+        """
+        self.fixdater.download()
         path, archive_url = self._download()
         seen: set[str] = set()
         try:
@@ -130,12 +144,61 @@ class Manager:
                     if identifier in seen:
                         self.logger.warning(f"{member.name!r} in {archive_url} repeats {identifier}, replacing the earlier record")
                     seen.add(identifier)
-                    yield identifier, record
+                    yield identifier, self._apply_fix_dates(record)
         except (tarfile.TarError, EOFError, zstandard.ZstdError) as e:
             raise ValueError(f"unable to read archive from {archive_url}: {e}") from e
 
         if not seen:
             raise ValueError(f"no CVE-*.json records found in archive from {archive_url}")
+
+    def _apply_fix_dates(self, record: dict[str, Any]) -> dict[str, Any]:
+        """add an x_observedFixDates list to each container with a fix bound.
+
+        The bounds are the affected versions[] items with a lessThan (other than "*") and the vulnerable
+        cpeApplicability matches with a versionEndExcluding. A lessThanOrEqual states no fix, so it gets no entry.
+        """
+        cve_id = record["cveMetadata"]["cveId"]
+        containers = record.get("containers", {})
+        for container in [containers.get("cna", {}), *containers.get("adp", [])]:
+            entries = [e for bound in _bounds(container) if (e := self._observed(cve_id, *bound))]
+            if entries:
+                container["x_observedFixDates"] = entries
+        return record
+
+    def _observed(self, cve_id: str, locator: dict[str, str], lookup: str, ecosystem: str | None, fix_version: str) -> dict[str, str] | None:
+        result = self.fixdater.best(vuln_id=cve_id, cpe_or_package=lookup, fix_version=fix_version, ecosystem=ecosystem)
+        if not result or not result.date:
+            return None
+        return {**locator, "fixVersion": fix_version, "date": result.date.isoformat(), "kind": result.kind}
+
+
+def _bounds(container: dict[str, Any]) -> Generator[tuple[dict[str, str], str, str | None, str]]:
+    """yield (locator as stated, lookup key, ecosystem, fix version) for each fix bound in a container."""
+    for affected in container.get("affected", []):
+        purl = affected.get("packageURL")
+        name = affected.get("packageName")
+        if purl:
+            # the purl is the locator as stated; the lookup drops its version, which is the bound's job
+            locator = {"packageURL": purl}
+            lookup = purl.split("@", 1)[0].split("?", 1)[0].split("#", 1)[0]
+            ecosystem = purl.removeprefix("pkg:").split("/", 1)[0].lower()
+        elif name:
+            locator = {k: affected[k] for k in ("collectionURL",) if affected.get(k)} | {"packageName": name}
+            lookup, ecosystem = name, None
+        else:
+            # nothing to key a date by (kernel commit ranges, for one)
+            continue
+        for version in affected.get("versions", []):
+            fix_version = version.get("lessThan")
+            if fix_version and fix_version != "*":
+                yield locator, lookup, ecosystem, fix_version
+
+    for config in container.get("cpeApplicability", []):
+        for node in config.get("nodes", []):
+            for match in node.get("cpeMatch", []):
+                criteria = match.get("criteria", "")
+                if match.get("vulnerable") and match.get("versionEndExcluding") and criteria.startswith("cpe:"):
+                    yield {"criteria": criteria}, criteria, None, match["versionEndExcluding"]
 
 
 def _identifier(record: Any, where: str) -> str:
