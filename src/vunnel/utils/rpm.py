@@ -180,7 +180,7 @@ def rpm_ver_cmp(a: str | None, b: str | None) -> int:  # noqa: C901,PLR0912,PLR0
         # numeric segments are always newer than alpha segments
         # XXX See patch #60884 (and details) from bugzilla #50977.
         # if (two == str2) return isnum ? 1 : -1;
-        if l_b == b_seg:
+        if not b_seg:
             return 1 if is_num else -1
 
         a_seg_str = "".join(a_seg)
