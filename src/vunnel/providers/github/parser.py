@@ -353,11 +353,30 @@ _REST_SEVERITY_MAP = {
 }
 
 
-def _version_key(version: str) -> tuple[int, ...] | None:
+def _version_key(version: str) -> tuple | None:
     parts = re.findall(r"\d+", version)
     if not parts:
         return None
-    return tuple(int(p) for p in parts)
+
+    # Repository advisories generally use SemVer. Account for prerelease
+    # identifiers explicitly so a final release sorts above its prereleases.
+    normalized = version.strip().split("+", 1)[0]
+    match = re.fullmatch(r"v?(\d+(?:\.\d+)*)(?:-([0-9A-Za-z.-]+))?", normalized)
+    if not match:
+        return (tuple(int(p) for p in parts), (1,))
+
+    release = tuple(int(p) for p in match.group(1).split("."))
+    prerelease = match.group(2)
+    if prerelease is None:
+        return (release, (1,))
+
+    identifiers = []
+    for identifier in prerelease.split("."):
+        if identifier.isdigit():
+            identifiers.append((0, int(identifier)))
+        else:
+            identifiers.append((1, identifier))
+    return (release, (0, tuple(identifiers)))
 
 
 def select_fix_version(version_range: str, patched_versions: str) -> str | None:
