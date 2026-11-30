@@ -369,10 +369,7 @@ def _version_key(version: str) -> tuple[tuple[int, ...], int, tuple] | None:
     if not separator:
         return release_key, 1, ()
 
-    prerelease_key = tuple(
-        (0, int(part)) if part.isdigit() else (1, part.lower())
-        for part in re.findall(r"\d+|[a-zA-Z]+", prerelease)
-    )
+    prerelease_key = tuple((0, int(identifier)) if identifier.isdigit() else (1, identifier) for identifier in prerelease.split("."))
     return release_key, 0, prerelease_key
 
 
