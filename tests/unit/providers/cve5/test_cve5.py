@@ -13,7 +13,7 @@ import pytest
 import requests
 import zstandard
 
-from vunnel import result, workspace
+from vunnel import result
 from vunnel.cli import config
 from vunnel.providers import cve5
 from vunnel.providers.cve5 import manager
