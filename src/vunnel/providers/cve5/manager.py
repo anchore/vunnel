@@ -36,7 +36,16 @@ class _CappedTarInfo(tarfile.TarInfo):
         if self.type in _EXTENSION_HEADERS and self.size > MAX_RECORD_SIZE:
             # not a HeaderError: tarfile reads that as the end of the archive and the run would stop with partial results
             raise ValueError(f"tar extension header of {self.size} bytes, over the {MAX_RECORD_SIZE} byte limit")
+        # an old GNU sparse member reads extension blocks and builds its sparse map with no limit. cve5 archives never hold one
+        if self.type == tarfile.GNUTYPE_SPARSE:
+            raise ValueError(f"tar member {self.name!r} is a sparse file, which a cve5 archive never holds")
         return super()._proc_member(tar)  # type: ignore[misc]
+
+    # pax sparse 0.0, 0.1 and 1.0, set by GNU.sparse.* keys. 1.0 reads its map from the member data with no limit
+    def _refuse_pax_sparse(self, next_member: tarfile.TarInfo, *_: Any) -> None:
+        raise ValueError(f"tar member {next_member.name!r} is a sparse file, which a cve5 archive never holds")
+
+    _proc_gnusparse_00 = _proc_gnusparse_01 = _proc_gnusparse_10 = _refuse_pax_sparse
 
 
 class Manager:

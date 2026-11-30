@@ -203,6 +203,40 @@ def test_oversized_extension_header_fails_and_keeps_previous_results(helpers, se
     assert stored(ws) == before
 
 
+@pytest.mark.parametrize(
+    ("fmt", "pax_headers"),
+    [
+        # old GNU sparse member, type S
+        (tarfile.GNU_FORMAT, None),
+        # pax sparse 0.0, 0.1 and 1.0, marked by GNU.sparse.* keys
+        (tarfile.PAX_FORMAT, {"GNU.sparse.size": "1", "GNU.sparse.offset": "0", "GNU.sparse.numbytes": "1"}),
+        (tarfile.PAX_FORMAT, {"GNU.sparse.map": "0,1"}),
+        (tarfile.PAX_FORMAT, {"GNU.sparse.major": "1", "GNU.sparse.minor": "0", "GNU.sparse.realsize": "1"}),
+    ],
+)
+def test_sparse_member_fails_and_keeps_previous_results(helpers, serve, fmt, pax_headers):
+    ws, p = new_provider(helpers)
+    serve(make_archive())
+    p.update(None)
+    before = stored(ws)
+
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w", format=fmt) as tar:
+        info = tarfile.TarInfo("data/2026/1xxx/CVE-2026-1234.json")
+        if pax_headers:
+            info.pax_headers = pax_headers
+        else:
+            info.type = tarfile.GNUTYPE_SPARSE
+        # a 1.0 sparse map at the start of the data: zero entries
+        info.size = 512
+        tar.addfile(info, io.BytesIO(b"0\n".ljust(512, b"\0")))
+    serve(zstandard.ZstdCompressor().compress(buf.getvalue()))
+
+    with pytest.raises(ValueError, match="is a sparse file"):
+        p.update(None)
+    assert stored(ws) == before
+
+
 def test_default_source():
     assert cve5.Config().url == "https://data.anchore.io/security/cve/enriched/json/v5/latest.json"
 
