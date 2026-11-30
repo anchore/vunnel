@@ -21,6 +21,8 @@ from vunnel.providers.cve5 import manager
 from vunnel.tool import fixdate
 from vunnel.tool.fixdate import Result, grype_db_first_observed
 
+from tests.conftest import _validate_json_schema
+
 FIXTURES = os.path.join(os.path.dirname(__file__), "test-fixtures")
 
 # records from the 2026-10-21 publish. CVE-2022-35990 fails the CVE 5 schema, so it is packed only where a test asks for it.
@@ -83,6 +85,31 @@ def _response(payload: bytes) -> MagicMock:
     response.json.side_effect = lambda: orjson.loads(payload)
     response.__enter__.return_value = response
     return response
+
+
+# the real store, kept before the autouse fixture below replaces it
+REAL_STORE = fixdate.first_observed.Store
+FIX_DATE = datetime.date(2025, 6, 20)
+SEATA = "2025/cve-2025-32897"
+
+
+@pytest.fixture(autouse=True)
+def no_observed_dates(fake_fixdate_finder):
+    # the store holds no dates unless a test asks for one, so records are written as published
+    return fake_fixdate_finder()
+
+
+@pytest.fixture
+def observed_dates(fake_fixdate_finder):
+    """a fix-date store that returns FIX_DATE for every lookup, recording what it was asked for."""
+    lookups = []
+
+    def respond(vuln_id, cpe_or_package, fix_version, ecosystem):
+        lookups.append((vuln_id, cpe_or_package, fix_version, ecosystem))
+        return [Result(date=FIX_DATE, kind="first-observed")]
+
+    fake_fixdate_finder(respond)
+    return lookups
 
 
 @pytest.fixture
@@ -165,12 +192,30 @@ def test_records_written_unchanged(helpers, serve, fake_fixdate_finder):
 
 def test_records_with_fix_dates_validate_against_the_cve5_schema(helpers, serve, observed_dates):
     serve(make_archive(include=FIX_DATE_RECORDS))
-    ws, p = new_provider(helpers, store=result.StoreStrategy.FLAT_FILE)
+    ws, p = new_provider(helpers)
     p.update(None)
 
-    assert ws.num_result_entries() == 7
-    assert any("x_observedFixDates" in orjson.loads(_read(f))["item"]["containers"]["cna"] for f in ws.result_files())
-    assert ws.result_schemas_valid(require_entries=True)
+    with result.SQLiteReader(str(ws.results_dir / "results.db")) as reader:
+        envelopes = reader.read_all()
+    assert len(envelopes) == 7
+    assert any("x_observedFixDates" in e.item["containers"]["cna"] for e in envelopes)
+    for e in envelopes:
+        _validate_json_schema(instance=e.item, schema_url=e.schema)
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "match"),
+    [
+        ("result_store", result.StoreStrategy.FLAT_FILE, "result_store"),
+        ("existing_results", result.ResultStatePolicy.DELETE, "existing_results"),
+    ],
+)
+def test_config_that_clears_the_fix_date_store_is_rejected(tmp_path, field, value, match):
+    # both settings remove observed-fix-dates.db from the results directory each run
+    cfg = cve5.Config()
+    setattr(cfg.runtime, field, value)
+    with pytest.raises(ValueError, match=match):
+        cve5.Provider(root=str(tmp_path), config=cfg)
 
 
 def test_identifier_matches_nvd(helpers, serve):
@@ -434,31 +479,6 @@ def test_member_name_is_escaped_in_errors(helpers, serve):
     assert "\n" not in str(e.value)
 
 
-# the real store, kept before the autouse fixture below replaces it
-REAL_STORE = fixdate.first_observed.Store
-FIX_DATE = datetime.date(2025, 6, 20)
-SEATA = "2025/cve-2025-32897"
-
-
-@pytest.fixture(autouse=True)
-def no_observed_dates(fake_fixdate_finder):
-    # the store holds no dates unless a test asks for one, so records are written as published
-    return fake_fixdate_finder()
-
-
-@pytest.fixture
-def observed_dates(fake_fixdate_finder):
-    """a fix-date store that returns FIX_DATE for every lookup, recording what it was asked for."""
-    lookups = []
-
-    def respond(vuln_id, cpe_or_package, fix_version, ecosystem):
-        lookups.append((vuln_id, cpe_or_package, fix_version, ecosystem))
-        return [Result(date=FIX_DATE, kind="first-observed")]
-
-    fake_fixdate_finder(respond)
-    return lookups
-
-
 def _entry(**locator):
     return {**locator, "date": "2025-06-20", "kind": "first-observed"}
 
@@ -609,6 +629,50 @@ def test_unaffected_version_with_a_less_than_gets_no_bound():
     }
 
     assert [b[3] for b in manager._bounds(container, "CVE-2026-0001", logging.getLogger())] == ["2.0.0"]
+
+
+def _affected(name, less_than):
+    return {"packageName": name, "versions": [{"version": "0", "status": "affected", "lessThan": less_than}]}
+
+
+def _cpe(**overrides):
+    return {"vulnerable": True, "criteria": "cpe:2.3:a:x:y:*:*:*:*:*:*:*:*", "versionEndExcluding": "2.0"} | overrides
+
+
+@pytest.mark.parametrize(
+    "adp",
+    [
+        None,
+        "adp",
+        [None, "adp", [], {"affected": None}, {"affected": "affected"}],
+        [{"affected": [None, "affected", {"packageName": "a", "versions": None}, {"packageName": "a", "versions": ["v", None]}]}],
+        [{"affected": [_affected(["a"], "2.0"), _affected("a", ["2.0"]), _affected("a", {"v": 1}), _affected("a", 5)]}],
+        [{"affected": [{**_affected("a", "2.0"), "collectionURL": ["https://example.test"]}]}],
+        [{"cpeApplicability": None}, {"cpeApplicability": ["c", {"nodes": None}, {"nodes": ["n", {"cpeMatch": None}]}]}],
+        [{"cpeApplicability": [{"nodes": [{"cpeMatch": [None, _cpe(criteria=None), _cpe(criteria=5), _cpe(versionEndExcluding=["2.0"])]}]}]}],
+    ],
+)
+def test_fields_of_the_wrong_type_are_skipped(observed_dates, adp):
+    # records are written even when they fail the schema, so a malformed container must not fail the run
+    record = {"cveMetadata": {"cveId": "CVE-2026-0001"}, "containers": {"cna": {"affected": [_affected("ok", "1.0")]}, "adp": adp}}
+    m = manager.Manager(url=MANIFEST_URL, workspace=None, fixdater=fixdate.default_finder(None))
+
+    m._apply_fix_dates(record)
+
+    lookups = {(lookup, fix) for _, lookup, fix, _ in observed_dates}
+    assert ("ok", "1.0") in lookups
+    # a name-only bound with a bad collectionURL is still dated, under its name alone, and nothing else reaches the store
+    assert all(isinstance(lookup, str) and isinstance(fix, str) for lookup, fix in lookups)
+    assert record["containers"]["cna"]["x_observedFixDates"] == [_entry(packageName="ok", fixVersion="1.0")]
+
+
+@pytest.mark.parametrize("containers", [None, [], "containers", {"cna": None}, {"cna": "cna", "adp": None}])
+def test_containers_of_the_wrong_type_leave_the_record_unchanged(observed_dates, containers):
+    record = {"cveMetadata": {"cveId": "CVE-2026-0001"}, "containers": containers}
+    m = manager.Manager(url=MANIFEST_URL, workspace=None, fixdater=fixdate.default_finder(None))
+
+    assert m._apply_fix_dates(record) == {"cveMetadata": {"cveId": "CVE-2026-0001"}, "containers": containers}
+    assert observed_dates == []
 
 
 def test_date_from_an_earlier_run_is_kept(helpers, serve, monkeypatch):

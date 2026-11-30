@@ -47,6 +47,14 @@ class Provider(provider.Provider):
 
         self.logger.debug(f"config: {config}")
 
+        # the first-observed fix date store lives in the results directory, which both of these clear on every run
+        if self.config.runtime.result_store != result.StoreStrategy.SQLITE:
+            raise ValueError(
+                f"only 'SQLITE' is supported for 'runtime.result_store' but got '{self.config.runtime.result_store}'",
+            )
+        if self.config.runtime.existing_results == result.ResultStatePolicy.DELETE:
+            raise ValueError("'runtime.existing_results' must not be 'delete' (it would discard the observed fix dates)")
+
         self.manager = Manager(
             url=self.config.url,
             workspace=self.workspace,

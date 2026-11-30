@@ -159,8 +159,10 @@ class Manager:
         cpeApplicability matches with a versionEndExcluding. A lessThanOrEqual states no fix, so it gets no entry.
         """
         cve_id = record["cveMetadata"]["cveId"]
-        containers = record.get("containers", {})
-        for container in [containers.get("cna", {}), *containers.get("adp", [])]:
+        containers = record.get("containers")
+        if not isinstance(containers, dict):
+            return record
+        for container in _dicts([containers.get("cna"), *_dicts(containers.get("adp"))]):
             entries = [e for bound in _bounds(container, cve_id, self.logger) if (e := self._observed(cve_id, *bound))]
             if entries:
                 container["x_observedFixDates"] = entries
@@ -175,7 +177,7 @@ class Manager:
 
 def _bounds(container: dict[str, Any], cve_id: str, logger: logging.Logger) -> Generator[tuple[dict[str, str], str, str | None, str]]:
     """yield (locator as stated, lookup key, ecosystem, fix version) for each fix bound in a container."""
-    for affected in container.get("affected", []):
+    for affected in _dicts(container.get("affected")):
         purl = affected.get("packageURL")
         name = affected.get("packageName")
         if purl:
@@ -189,16 +191,18 @@ def _bounds(container: dict[str, Any], cve_id: str, logger: logging.Logger) -> G
                 continue
             lookup = parsed._replace(version=None, qualifiers=None, subpath=None).to_string()
             ecosystem = parsed.type
-        elif name:
-            locator = {k: affected[k] for k in ("collectionURL",) if affected.get(k)} | {"packageName": name}
+        elif isinstance(name, str) and name:
+            locator = {"packageName": name}
+            if isinstance(url := affected.get("collectionURL"), str) and url:
+                locator["collectionURL"] = url
             lookup, ecosystem = name, None
         else:
             # nothing to key a date by (kernel commit ranges, for one)
             continue
-        for version in affected.get("versions", []):
+        for version in _dicts(affected.get("versions")):
             fix_version = version.get("lessThan")
             # an unaffected item states no vulnerable range, so it has no fix to date
-            if version.get("status") == "affected" and fix_version and fix_version != "*":
+            if version.get("status") == "affected" and isinstance(fix_version, str) and fix_version and fix_version != "*":
                 yield locator, lookup, ecosystem, fix_version
 
     yield from _cpe_bounds(container)
@@ -206,12 +210,24 @@ def _bounds(container: dict[str, Any], cve_id: str, logger: logging.Logger) -> G
 
 def _cpe_bounds(container: dict[str, Any]) -> Generator[tuple[dict[str, str], str, str | None, str]]:
     """yield a bound for each vulnerable cpeApplicability match with a versionEndExcluding, keyed by its criteria."""
-    for config in container.get("cpeApplicability", []):
-        for node in config.get("nodes", []):
-            for match in node.get("cpeMatch", []):
-                criteria = match.get("criteria", "")
-                if match.get("vulnerable") and match.get("versionEndExcluding") and criteria.startswith("cpe:"):
-                    yield {"criteria": criteria}, criteria, None, match["versionEndExcluding"]
+    for config in _dicts(container.get("cpeApplicability")):
+        for node in _dicts(config.get("nodes")):
+            for match in _dicts(node.get("cpeMatch")):
+                criteria = match.get("criteria")
+                fix_version = match.get("versionEndExcluding")
+                if not (isinstance(criteria, str) and isinstance(fix_version, str)):
+                    continue
+                if match.get("vulnerable") and fix_version and criteria.startswith("cpe:"):
+                    yield {"criteria": criteria}, criteria, None, fix_version
+
+
+def _dicts(value: Any) -> list[dict[str, Any]]:
+    """the dict items of a list, and nothing for any other type.
+
+    Records are written even when they fail the schema, so a field of the wrong type leaves its bounds undated
+    instead of failing the run.
+    """
+    return [v for v in value if isinstance(v, dict)] if isinstance(value, list) else []
 
 
 def _identifier(record: Any, where: str) -> str:
