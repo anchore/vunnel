@@ -353,3 +353,18 @@ def test_schema_invalid_record_is_written_unchanged(helpers, serve):
     assert orjson.loads(_read(os.path.join(FIXTURES, INVALID))) in items
     with pytest.raises(jsonschema.ValidationError):
         ws.result_schemas_valid()
+
+
+def test_member_name_is_escaped_in_errors(helpers, serve):
+    # a newline in a member name must not add a line to the log or error text
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w") as tar:
+        info = tarfile.TarInfo("data/a\nforged/CVE-2026-1234.json")
+        info.size = len(b"not json")
+        tar.addfile(info, io.BytesIO(b"not json"))
+    serve(zstandard.ZstdCompressor().compress(buf.getvalue()))
+    ws, p = new_provider(helpers)
+
+    with pytest.raises(ValueError, match="is not valid JSON") as e:
+        p.update(None)
+    assert "\n" not in str(e.value)

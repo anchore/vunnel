@@ -77,7 +77,7 @@ class Manager:
         checksum = manifest["checksum"].strip().lower()
         if not checksum.startswith("sha256:"):
             raise ValueError(f"manifest at {self.url} has checksum {checksum!r}, expected a sha256: label")
-        self.logger.info(f"manifest at {self.url} names archive {archive_url} built {manifest.get('built')}")
+        self.logger.info(f"manifest at {self.url} names archive {archive_url} built {manifest.get('built')!r}")
         return archive_url, checksum
 
     def _download(self) -> tuple[str, str]:
@@ -109,17 +109,17 @@ class Manager:
                     if not member.isfile() or not fnmatch.fnmatch(os.path.basename(member.name), "CVE-*.json"):
                         continue
                     if member.size > MAX_RECORD_SIZE:
-                        raise ValueError(f"{member.name} in {archive_url} is {member.size} bytes, over the {MAX_RECORD_SIZE} byte limit")
+                        raise ValueError(f"{member.name!r} in {archive_url} is {member.size} bytes, over the {MAX_RECORD_SIZE} byte limit")
                     fh = tar.extractfile(member)
                     if fh is None:
                         continue
                     try:
                         record = orjson.loads(fh.read())
                     except orjson.JSONDecodeError as e:
-                        raise ValueError(f"{member.name} in {archive_url} is not valid JSON") from e
-                    identifier = _identifier(record, f"{member.name} in {archive_url}")
+                        raise ValueError(f"{member.name!r} in {archive_url} is not valid JSON") from e
+                    identifier = _identifier(record, f"{member.name!r} in {archive_url}")
                     if identifier in seen:
-                        self.logger.warning(f"{member.name} in {archive_url} repeats {identifier}, replacing the earlier record")
+                        self.logger.warning(f"{member.name!r} in {archive_url} repeats {identifier}, replacing the earlier record")
                     seen.add(identifier)
                     yield identifier, record
         except (tarfile.TarError, EOFError, zstandard.ZstdError) as e:
