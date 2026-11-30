@@ -30,13 +30,13 @@ _EXTENSION_HEADERS = (tarfile.XHDTYPE, tarfile.XGLTYPE, tarfile.SOLARIS_XHDTYPE,
 class _CappedTarInfo(tarfile.TarInfo):
     """reject an extension header over MAX_RECORD_SIZE before tarfile reads its body into memory."""
 
-    @classmethod
-    def frombuf(cls, buf: bytes | bytearray, encoding: str, errors: str) -> _CappedTarInfo:
-        info = super().frombuf(buf, encoding, errors)
-        if info.type in _EXTENSION_HEADERS and info.size > MAX_RECORD_SIZE:
+    # _proc_member is the per-header hook tarfile documents for subclasses. frombuf is not: newer CPython
+    # patch releases build headers through a private _frombuf and never call it
+    def _proc_member(self, tar: tarfile.TarFile) -> tarfile.TarInfo:
+        if self.type in _EXTENSION_HEADERS and self.size > MAX_RECORD_SIZE:
             # not a HeaderError: tarfile reads that as the end of the archive and the run would stop with partial results
-            raise ValueError(f"tar extension header of {info.size} bytes, over the {MAX_RECORD_SIZE} byte limit")
-        return info
+            raise ValueError(f"tar extension header of {self.size} bytes, over the {MAX_RECORD_SIZE} byte limit")
+        return super()._proc_member(tar)  # type: ignore[misc]
 
 
 class Manager:
