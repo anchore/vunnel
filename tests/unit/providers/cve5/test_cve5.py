@@ -181,6 +181,25 @@ def test_oversized_record_fails_and_keeps_previous_results(helpers, serve, mocke
     assert stored(ws) == before
 
 
+@pytest.mark.parametrize("fmt", [tarfile.PAX_FORMAT, tarfile.GNU_FORMAT])
+def test_oversized_extension_header_fails_and_keeps_previous_results(helpers, serve, mocker, fmt):
+    ws, p = new_provider(helpers)
+    serve(make_archive())
+    p.update(None)
+    before = stored(ws)
+
+    # a member name over 100 characters is written as a pax or GNU long-name header holding the name
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w", format=fmt) as tar:
+        tar.addfile(tarfile.TarInfo("data/" + "x" * 300 + "/CVE-2026-1234.json"), io.BytesIO(b""))
+    serve(zstandard.ZstdCompressor().compress(buf.getvalue()))
+
+    mocker.patch.object(manager, "MAX_RECORD_SIZE", 100)
+    with pytest.raises(ValueError, match="extension header of \\d+ bytes, over the 100 byte limit"):
+        p.update(None)
+    assert stored(ws) == before
+
+
 def test_default_source():
     assert cve5.Config().url == "https://data.anchore.io/security/cve/enriched/json/v5/latest.json"
 

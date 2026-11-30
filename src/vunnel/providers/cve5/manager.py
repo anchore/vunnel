@@ -23,6 +23,20 @@ if TYPE_CHECKING:
 CVE_ID = re.compile(r"CVE-\d{4}-\d{4,}", re.ASCII)
 # published records are kilobytes; the cap stops a crafted tar header from exhausting memory
 MAX_RECORD_SIZE = 16 * 1024 * 1024
+# pax and GNU long-name/long-link headers, whose bodies tarfile reads whole before a member exists
+_EXTENSION_HEADERS = (tarfile.XHDTYPE, tarfile.XGLTYPE, tarfile.SOLARIS_XHDTYPE, tarfile.GNUTYPE_LONGNAME, tarfile.GNUTYPE_LONGLINK)
+
+
+class _CappedTarInfo(tarfile.TarInfo):
+    """reject an extension header over MAX_RECORD_SIZE before tarfile reads its body into memory."""
+
+    @classmethod
+    def frombuf(cls, buf: bytes | bytearray, encoding: str, errors: str) -> _CappedTarInfo:
+        info = super().frombuf(buf, encoding, errors)
+        if info.type in _EXTENSION_HEADERS and info.size > MAX_RECORD_SIZE:
+            # not a HeaderError: tarfile reads that as the end of the archive and the run would stop with partial results
+            raise ValueError(f"tar extension header of {info.size} bytes, over the {MAX_RECORD_SIZE} byte limit")
+        return info
 
 
 class Manager:
@@ -84,11 +98,14 @@ class Manager:
         path, archive_url = self._download()
         seen: set[str] = set()
         try:
-            # stream mode reads the archive once without extracting it to disk
+            # stream mode reads the archive once without extracting it to disk. The default 128 MiB zstd window
+            # covers the published archives (4 MiB) and refuses a frame that asks for more. stream=True stops
+            # TarFile from keeping every TarInfo it reads in tar.members, none of which we look back at (the
+            # typeshed stubs do not have the 3.13 stream argument yet)
             with (
                 open(path, "rb") as ifh,
-                zstandard.ZstdDecompressor(max_window_size=2147483648).stream_reader(ifh, read_across_frames=True) as reader,
-                tarfile.open(fileobj=reader, mode="r|") as tar,
+                zstandard.ZstdDecompressor().stream_reader(ifh, read_across_frames=True) as reader,
+                tarfile.open(fileobj=reader, mode="r|", stream=True, tarinfo=_CappedTarInfo) as tar,  # type: ignore[call-overload]
             ):
                 for member in tar:
                     if not member.isfile() or not fnmatch.fnmatch(os.path.basename(member.name), "CVE-*.json"):
