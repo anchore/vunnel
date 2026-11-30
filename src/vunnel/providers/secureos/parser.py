@@ -5,6 +5,7 @@ import gzip
 import hashlib
 import logging
 import os
+import re
 from functools import cmp_to_key
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlparse
@@ -189,6 +190,35 @@ class Parser:
         return version_parts, revision
 
     @staticmethod
+    def _apk_part_key(part: int | str) -> tuple[int, int, int] | None:
+        """Return a comparable key for numeric APK parts with one suffix."""
+        if isinstance(part, int):
+            return (part, 0, 0)
+        match = re.fullmatch(
+            r"(\d+)(?:_(alpha|beta|pre|rc|cvs|svn|git|hg|p)(\d*)?)?",
+            part,
+        )
+        if not match:
+            return None
+        suffix_order = {
+            "alpha": -5,
+            "beta": -4,
+            "pre": -3,
+            "rc": -2,
+            "cvs": 1,
+            "svn": 2,
+            "git": 3,
+            "hg": 4,
+            "p": 5,
+        }
+        suffix = match.group(2)
+        return (
+            int(match.group(1)),
+            suffix_order.get(suffix, 0),
+            int(match.group(3) or 0),
+        )
+
+    @staticmethod
     def _compare_apk_versions(ver_a: str, ver_b: str) -> int:
         """
         Compare APK versions. Returns -1 if ver_a < ver_b, 0 if equal, 1 if ver_a > ver_b.
@@ -205,9 +235,10 @@ class Parser:
             a_part = parts_a[i] if i < len(parts_a) else 0
             b_part = parts_b[i] if i < len(parts_b) else 0
 
-            # Handle mixed int/str comparison
-            if isinstance(a_part, int) and isinstance(b_part, int):
-                cmp_result = (a_part > b_part) - (a_part < b_part)
+            a_key = Parser._apk_part_key(a_part)
+            b_key = Parser._apk_part_key(b_part)
+            if a_key is not None and b_key is not None:
+                cmp_result = (a_key > b_key) - (a_key < b_key)
             else:
                 # String comparison for non-numeric parts
                 a_str, b_str = str(a_part), str(b_part)
