@@ -164,7 +164,8 @@ class TestParser:
         )
 
 
-def test_provider_schema(helpers, disable_get_requests, auto_fake_fixdate_finder):
+def test_provider_schema(helpers, disable_get_requests, monkeypatch, auto_fake_fixdate_finder):
+    monkeypatch.setattr(Parser, "_download", lambda self: None)
     workspace = helpers.provider_workspace_helper(
         name=Provider.name(),
         input_fixture="test-fixtures/input",
@@ -180,6 +181,7 @@ def test_provider_schema(helpers, disable_get_requests, auto_fake_fixdate_finder
 
 
 def test_provider_via_snapshot(helpers, disable_get_requests, monkeypatch, auto_fake_fixdate_finder):
+    monkeypatch.setattr(Parser, "_download", lambda self: None)
     workspace = helpers.provider_workspace_helper(
         name=Provider.name(),
         input_fixture="test-fixtures/input",
