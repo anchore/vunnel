@@ -3,6 +3,7 @@ from __future__ import annotations
 import datetime
 import functools
 import json
+import logging
 import os
 import os.path
 import shutil
@@ -52,6 +53,18 @@ def reset_http_wrapper():
     http_wrapper._reset_for_testing()
     yield
     http_wrapper._reset_for_testing()
+
+
+@pytest.fixture(autouse=True)
+def enable_loggers():
+    """Re-enable loggers the cli tests' dictConfig disabled.
+
+    dictConfig disables every logger that already exists, and a named logger such as
+    "cve5" is shared across tests, so caplog assertions otherwise depend on test order.
+    """
+    for logger in logging.root.manager.loggerDict.values():
+        if isinstance(logger, logging.Logger):
+            logger.disabled = False
 
 
 @pytest.fixture(autouse=True)

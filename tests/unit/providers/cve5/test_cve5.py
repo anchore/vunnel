@@ -192,9 +192,7 @@ def test_checksum_label_and_hex_case_are_ignored(helpers, serve):
     assert len(stored(ws)) == 5
 
 
-def test_repeated_cve_id_warns_and_keeps_last(helpers, serve, caplog, monkeypatch):
-    # the cli tests' dictConfig disables existing loggers, which silences cve5 when the full suite runs
-    monkeypatch.setattr(logging.getLogger("cve5"), "disabled", False)
+def test_repeated_cve_id_warns_and_keeps_last(helpers, serve, caplog):
     # CVE-2026-41608.json's member holds CVE-2026-85091's record, so that identifier comes up twice
     serve(make_archive(replace={"CVE-2026-41608.json": _read(os.path.join(FIXTURES, "CVE-2026-85091.json"))}))
     ws, p = new_provider(helpers)
