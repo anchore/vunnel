@@ -126,6 +126,8 @@ class Parser:
             # Verify SHA256
             self.logger.info(f"verifying SHA256 hash of {gz_filename}")
             if not self._verify_sha256(gz_file_path, expected_sha256):
+                # don't leave unverified data where _load could read it
+                os.remove(gz_file_path)
                 raise ValueError(f"SHA256 verification failed for {gz_filename}")
 
             self.logger.info("SHA256 verification successful")
@@ -142,7 +144,8 @@ class Parser:
             self._db_filename = json_filename
 
         except Exception:
-            self.logger.exception(f"ignoring error processing secdb for {self.url}")
+            self.logger.exception(f"failed to download {self.namespace} secdb from {self.url}")
+            raise
 
     def _load(self) -> Generator[tuple[str, dict[str, Any]]]:
         """
