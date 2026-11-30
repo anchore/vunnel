@@ -116,6 +116,31 @@ class TestParser:
 
         assert counter == 1
 
+    def test_download_sha256_mismatch_raises(self, monkeypatch, tmpdir, auto_fake_fixdate_finder):
+        class Response:
+            content = json.dumps(
+                {
+                    "latest_url": "https://security.secureos.io/v1/secdb.json.gz",
+                    "sha256": "0" * 64,
+                }
+            ).encode()
+
+        def download_to_file(url, file_path, logger, timeout, user_agent):
+            with open(file_path, "wb") as f:
+                f.write(b"untrusted content")
+
+        monkeypatch.setattr("vunnel.providers.secureos.parser.http.get", lambda *args, **kwargs: Response())
+        monkeypatch.setattr("vunnel.providers.secureos.parser.http.download_to_file", download_to_file)
+
+        p = Parser(
+            workspace=workspace.Workspace(tmpdir, "test", create=True),
+            url="https://security.secureos.io/v1/latest.json",
+            namespace="secureos",
+        )
+
+        with pytest.raises(ValueError, match="SHA256 verification failed"):
+            p._download()
+
     def test_normalize(self, mock_parsed_data, tmpdir, auto_fake_fixdate_finder):
         p = Parser(
             workspace=workspace.Workspace(tmpdir, "test", create=True),
