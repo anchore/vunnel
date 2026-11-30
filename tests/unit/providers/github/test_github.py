@@ -672,6 +672,9 @@ class TestSelectFixVersion:
             (">= 3.4.0, <= 3.4.11", "4.0.0, 3.4.12", "3.4.12"),
             (">= 3.4.0, < 3.4.12", "3.4.12, 4.0.0", "3.4.12"),
             ("<= 3.3.12", "3.3.13, 3.4.12", "3.3.13"),
+            # numbered pre-release upper bounds sort below their final release
+            ("<= 1.4.0-rc.2", "1.4.0, 2.0.0", "1.4.0"),
+            (">= 1.4.0-rc.1, <= 1.4.0-rc.2", "1.3.9, 1.4.0", "1.4.0"),
             # no usable upper bound: fall back to the first listed version
             (">= 1.0", "1.2, 2.0", "1.2"),
             ("All", "1.2, 2.0", "1.2"),
