@@ -75,19 +75,17 @@ class Manager:
             raise ValueError(f"manifest at {self.url} names archive {archive_url} on another scheme or host")
 
         checksum = manifest["checksum"].strip().lower()
-        try:
-            method = hasher.Method.parse(checksum)
-        except ValueError as e:
-            raise ValueError(f"manifest at {self.url} has checksum {checksum!r} without a known digest label") from e
+        if not checksum.startswith("sha256:"):
+            raise ValueError(f"manifest at {self.url} has checksum {checksum!r}, expected a sha256: label")
         self.logger.info(f"manifest at {self.url} names archive {archive_url} built {manifest.get('built')}")
-        return archive_url, method.value + ":" + checksum.partition(":")[2]
+        return archive_url, checksum
 
     def _download(self) -> tuple[str, str]:
         """download the archive the manifest names and return (local path, archive url)."""
         archive_url, checksum = self._manifest()
         path = os.path.join(self.workspace.input_path, self.__file_name__)
         http.download_to_file(archive_url, path, self.logger, timeout=self.download_timeout, user_agent=self.user_agent)
-        actual = hasher.Method.parse(checksum).digest(path)
+        actual = hasher.Method.SHA256.digest(path)
         if actual != checksum:
             raise ValueError(f"checksum mismatch for archive {archive_url}: manifest has {checksum}, downloaded file has {actual}")
         self.urls = [self.url, archive_url]
