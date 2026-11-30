@@ -199,6 +199,32 @@ class TestOpenVEXParser:
     def test_normalize(self, openvex_parser, test_data, expected, auto_fake_fixdate_finder):
         assert expected == openvex_parser._finalize(test_data)
 
+    def test_collect_product_fixes_preserves_purl_namespace(self, openvex_parser):
+        seen = []
+
+        def spy_best(**kwargs):
+            seen.append(kwargs)
+            return None
+
+        openvex_parser.fixdater.best = spy_best
+        statement = {
+            "products": [
+                {"@id": "pkg:maven/com.fasterxml.jackson.core/jackson-core@2.15.4"},
+                {"@id": "pkg:npm/%40babel/traverse@7.23.2"},
+                {"@id": "pkg:golang/golang.org/x/crypto@v0.25.1"},
+                {"@id": "pkg:pypi/joblib@1.4.2"},
+            ],
+        }
+
+        openvex_parser._collect_product_fixes(statement, "CVE-2023-45133", [])
+
+        assert [call["cpe_or_package"] for call in seen] == [
+            "com.fasterxml.jackson.core:jackson-core",
+            "@babel/traverse",
+            "golang.org/x/crypto",
+            "joblib",
+        ]
+
     def _parser(self, tmpdir, mock_logger, version_markers):
         return OpenVEXParser(
             workspace=workspace.Workspace(tmpdir, "test", create=True),

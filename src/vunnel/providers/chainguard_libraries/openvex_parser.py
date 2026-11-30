@@ -230,9 +230,14 @@ class OpenVEXParser:
             if not purl.version:
                 continue
 
+            package_name = purl.name
+            if purl.namespace:
+                separator = ":" if purl.type == "maven" else "/"
+                package_name = f"{purl.namespace}{separator}{purl.name}"
+
             if result := self.fixdater.best(
                 vuln_id=vulnerability_name,
-                cpe_or_package=purl.name,
+                cpe_or_package=package_name,
                 fix_version=purl.version,
                 ecosystem=purl.type,
                 candidates=candidates,
