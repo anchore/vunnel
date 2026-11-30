@@ -143,9 +143,42 @@ def test_records_written_unchanged(helpers, serve):
 def test_identifier_matches_nvd(helpers, serve):
     serve(make_archive())
     ws, p = new_provider(helpers)
-    p.update(None)
+    urls, count = p.update(None)
 
     assert "2026/cve-2026-85091" in stored(ws)
+    assert urls == [MANIFEST_URL, ARCHIVE_URL]
+    assert count == 5
+
+
+def test_checksum_label_and_hex_case_are_ignored(helpers, serve):
+    archive = make_archive()
+    serve(archive, manifest={**manifest_for(archive), "checksum": manifest_for(archive)["checksum"].upper()})
+    ws, p = new_provider(helpers)
+    p.update(None)
+
+    assert len(stored(ws)) == 5
+
+
+def test_repeated_cve_id_warns_and_keeps_last(helpers, serve, caplog):
+    # CVE-2026-41608.json's member holds CVE-2026-85091's record, so that identifier comes up twice
+    serve(make_archive(replace={"CVE-2026-41608.json": _read(os.path.join(FIXTURES, "CVE-2026-85091.json"))}))
+    ws, p = new_provider(helpers)
+    p.update(None)
+
+    assert stored(ws) == expected_records(exclude=("CVE-2026-41608.json",))
+    assert "repeats 2026/cve-2026-85091" in caplog.text
+
+
+def test_oversized_record_fails_and_keeps_previous_results(helpers, serve, mocker):
+    ws, p = new_provider(helpers)
+    serve(make_archive())
+    p.update(None)
+    before = stored(ws)
+
+    mocker.patch.object(manager, "MAX_RECORD_SIZE", 100)
+    with pytest.raises(ValueError, match="over the 100 byte limit"):
+        p.update(None)
+    assert stored(ws) == before
 
 
 def test_default_source():
@@ -222,6 +255,12 @@ HALF_RECORD = _read(os.path.join(FIXTURES, "CVE-2026-85091.json"))
 HALF_RECORD = HALF_RECORD[: len(HALF_RECORD) // 2]
 
 
+def _with_cve_id(cve_id: str) -> bytes:
+    record = orjson.loads(_read(os.path.join(FIXTURES, "CVE-2026-85091.json")))
+    record["cveMetadata"]["cveId"] = cve_id
+    return orjson.dumps(record)
+
+
 @pytest.mark.parametrize(
     ("name", "setup", "match"),
     [
@@ -237,6 +276,18 @@ HALF_RECORD = HALF_RECORD[: len(HALF_RECORD) // 2]
         ("manifest-without-path", {"manifest": {"checksum": PUBLISHED_CHECKSUM}}, MANIFEST_URL),
         ("manifest-without-checksum", {"manifest": {"path": ARCHIVE_PATH}}, MANIFEST_URL),
         ("manifest-not-json", {"manifest": b"<html>"}, MANIFEST_URL),
+        ("checksum-not-string", {"manifest": {"path": ARCHIVE_PATH, "checksum": 1}}, MANIFEST_URL),
+        ("checksum-bare-hex", {"manifest": {**manifest_for(FIRST), "checksum": PUBLISHED_CHECKSUM.removeprefix("sha256:")}}, MANIFEST_URL),
+        ("checksum-unknown-label", {"manifest": {**manifest_for(FIRST), "checksum": PUBLISHED_CHECKSUM.replace("sha256", "sha512")}}, MANIFEST_URL),
+        # the checksum comes from the same manifest, so an archive elsewhere is refused before it is fetched
+        ("archive-other-host", {"manifest": {**manifest_for(FIRST), "path": "https://other.test/" + ARCHIVE_PATH}}, MANIFEST_URL),
+        ("archive-other-host-relative", {"manifest": {**manifest_for(FIRST), "path": "//other.test/" + ARCHIVE_PATH}}, MANIFEST_URL),
+        ("archive-other-scheme", {"manifest": {**manifest_for(FIRST), "path": "http://example.test/cve5/v5/" + ARCHIVE_PATH}}, MANIFEST_URL),
+        ("record-not-object", {"archive": make_archive(replace={"CVE-2026-85091.json": b"[]"})}, "CVE-2026-85091.json"),
+        ("record-without-cve-id", {"archive": make_archive(replace={"CVE-2026-85091.json": b'{"foo": 1}'})}, "CVE-2026-85091.json"),
+        ("cve-id-without-year", {"archive": make_archive(replace={"CVE-2026-85091.json": _with_cve_id("CVE2026")})}, "CVE-2026-85091.json"),
+        # the identifier becomes a flat-file store path, so a traversal must not get that far
+        ("cve-id-traversal", {"archive": make_archive(replace={"CVE-2026-85091.json": _with_cve_id("CVE-2026-1/../../../x")})}, "CVE-2026-85091.json"),
     ],
 )
 def test_bad_source_fails_and_keeps_previous_results(helpers, serve, name, setup, match):  # noqa: ARG001
