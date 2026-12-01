@@ -1,0 +1,404 @@
+import glob
+import hashlib
+import io
+import logging
+import os
+import tarfile
+import time
+from unittest.mock import MagicMock
+
+import jsonschema
+import orjson
+import pytest
+import requests
+import zstandard
+
+from vunnel import result
+from vunnel.cli import config
+from vunnel.providers import cve5
+from vunnel.providers.cve5 import manager
+
+FIXTURES = os.path.join(os.path.dirname(__file__), "test-fixtures")
+
+# records from the 2026-10-21 publish. CVE-2022-35990 fails the CVE 5 schema, so it is packed only where a test asks for it.
+INVALID = "CVE-2022-35990.json"
+RECORD_FILES = sorted(p for p in glob.glob(os.path.join(FIXTURES, "CVE-*.json")) if os.path.basename(p) != INVALID)
+MANIFEST_URL = "https://example.test/cve5/v5/latest.json"
+ARCHIVE_PATH = "2026/10/cve-enriched-json-v5_2026-10-21T11:19:58Z.tar.zst"
+ARCHIVE_URL = "https://example.test/cve5/v5/" + ARCHIVE_PATH
+# the checksum the publish's own manifest carries, which no test-built archive matches
+PUBLISHED_CHECKSUM = "sha256:d4b5ae7cd3f08e33592f71c6b88ede624b2a95668d07f49adb3f2e0672d30e08"
+
+
+def _read(path: str) -> bytes:
+    with open(path, "rb") as f:
+        return f.read()
+
+
+def _path_in_publish(name: str) -> str:
+    # CVE-2026-85091.json -> data/2026/85/CVE-2026-85091.json
+    year, num = name.removesuffix(".json").split("-")[1:]
+    return f"data/{year}/{num[:-3] or num[0]}/{name}"
+
+
+def make_archive(
+    exclude: tuple[str, ...] = (),
+    include: tuple[str, ...] = (),
+    layout=_path_in_publish,
+    replace: dict[str, bytes] | None = None,
+    records: bool = True,
+) -> bytes:
+    """pack the fixtures as a tar.zst: records, plus a file that is not a record."""
+    replace = replace or {}
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w") as tar:
+        members = {"README.md": b"# enriched CVE 5\n"}
+        if records:
+            for path in RECORD_FILES + [os.path.join(FIXTURES, n) for n in include]:
+                name = os.path.basename(path)
+                if name in exclude:
+                    continue
+                members[layout(name)] = replace.get(name, _read(path))
+        for name, data in members.items():
+            info = tarfile.TarInfo(name)
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
+    return zstandard.ZstdCompressor().compress(buf.getvalue())
+
+
+def manifest_for(archive: bytes) -> dict:
+    return {"status": "active", "built": "2026-10-20T13:54:00Z", "path": ARCHIVE_PATH, "checksum": "sha256:" + hashlib.sha256(archive).hexdigest()}
+
+
+def _response(payload: bytes) -> MagicMock:
+    response = MagicMock(status_code=200, iter_content=lambda chunk_size=None: [payload])  # noqa: ARG005
+    response.json.side_effect = lambda: orjson.loads(payload)
+    response.__enter__.return_value = response
+    return response
+
+
+@pytest.fixture
+def serve(mocker):
+    """patch the http layer so the provider gets the manifest and archive below instead of using the network. returns the list of requested urls and kwargs."""
+    calls = []
+    state = {"manifest": b"", "archive": b"", "errors": {}}
+
+    def fake_get(url, logger, **kwargs):  # noqa: ARG001
+        calls.append((url, kwargs))
+        if url in state["errors"]:
+            raise state["errors"][url](url)
+        return _response(state["manifest"] if url.endswith("latest.json") else state["archive"])
+
+    mocker.patch("vunnel.utils.http_wrapper.get", side_effect=fake_get)
+    mocker.patch.object(time, "sleep")
+
+    def configure(archive: bytes | None = None, manifest: dict | bytes | None = None, errors: dict | None = None):
+        """serve `archive` with a matching manifest unless `manifest` overrides it."""
+        if archive is not None:
+            state["archive"] = archive
+            manifest = manifest_for(archive) if manifest is None else manifest
+        if manifest is not None:
+            state["manifest"] = manifest if isinstance(manifest, bytes) else orjson.dumps(manifest)
+        state["errors"] = errors or {}
+        return calls
+
+    configure.calls = calls
+    return configure
+
+
+def new_provider(helpers, store=result.StoreStrategy.SQLITE, **cfg):
+    ws = helpers.provider_workspace_helper(name=cve5.Provider.name())
+    p = cve5.Provider(root=ws.root, config=cve5.Config(url=MANIFEST_URL, **cfg))
+    p.config.runtime.result_store = store
+    return ws, p
+
+
+def stored(ws) -> dict[str, dict]:
+    with result.SQLiteReader(str(ws.results_dir / "results.db")) as reader:
+        return {e.identifier: e.item for e in reader.read_all()}
+
+
+def expected_records(exclude: tuple[str, ...] = ()) -> dict[str, dict]:
+    out = {}
+    for path in RECORD_FILES:
+        if os.path.basename(path) in exclude:
+            continue
+        record = orjson.loads(_read(path))
+        out[manager.cve_to_id(record["cveMetadata"]["cveId"])] = record
+    return out
+
+
+def test_records_written_unchanged(helpers, serve):
+    serve(make_archive())
+    ws, p = new_provider(helpers)
+    p.update(None)
+
+    # five records, nothing for README.md
+    assert stored(ws) == expected_records()
+    assert len(stored(ws)) == 5
+    assert any(r["cveMetadata"]["state"] == "REJECTED" for r in stored(ws).values())
+    for cve in ("2026/cve-2026-85091", "2026/cve-2026-59650", "2026/cve-2026-41608"):
+        assert any(c["providerMetadata"]["shortName"] == "anchoreadp" for c in stored(ws)[cve]["containers"]["adp"])
+
+
+def test_identifier_matches_nvd(helpers, serve):
+    serve(make_archive())
+    ws, p = new_provider(helpers)
+    urls, count = p.update(None)
+
+    assert "2026/cve-2026-85091" in stored(ws)
+    assert urls == [MANIFEST_URL, ARCHIVE_URL]
+    assert count == 5
+
+
+def test_checksum_label_and_hex_case_are_ignored(helpers, serve):
+    archive = make_archive()
+    serve(archive, manifest={**manifest_for(archive), "checksum": manifest_for(archive)["checksum"].upper()})
+    ws, p = new_provider(helpers)
+    p.update(None)
+
+    assert len(stored(ws)) == 5
+
+
+def test_repeated_cve_id_warns_and_keeps_last(helpers, serve, caplog, monkeypatch):
+    # the cli tests' dictConfig disables existing loggers, which silences cve5 when the full suite runs
+    monkeypatch.setattr(logging.getLogger("cve5"), "disabled", False)
+    # CVE-2026-41608.json's member holds CVE-2026-85091's record, so that identifier comes up twice
+    serve(make_archive(replace={"CVE-2026-41608.json": _read(os.path.join(FIXTURES, "CVE-2026-85091.json"))}))
+    ws, p = new_provider(helpers)
+    p.update(None)
+
+    assert stored(ws) == expected_records(exclude=("CVE-2026-41608.json",))
+    assert "repeats 2026/cve-2026-85091" in caplog.text
+
+
+def test_oversized_record_fails_and_keeps_previous_results(helpers, serve, mocker):
+    ws, p = new_provider(helpers)
+    serve(make_archive())
+    p.update(None)
+    before = stored(ws)
+
+    mocker.patch.object(manager, "MAX_RECORD_SIZE", 100)
+    with pytest.raises(ValueError, match="over the 100 byte limit"):
+        p.update(None)
+    assert stored(ws) == before
+
+
+@pytest.mark.parametrize("fmt", [tarfile.PAX_FORMAT, tarfile.GNU_FORMAT])
+def test_oversized_extension_header_fails_and_keeps_previous_results(helpers, serve, mocker, fmt):
+    ws, p = new_provider(helpers)
+    serve(make_archive())
+    p.update(None)
+    before = stored(ws)
+
+    # a member name over 100 characters is written as a pax or GNU long-name header holding the name
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w", format=fmt) as tar:
+        tar.addfile(tarfile.TarInfo("data/" + "x" * 300 + "/CVE-2026-1234.json"), io.BytesIO(b""))
+    serve(zstandard.ZstdCompressor().compress(buf.getvalue()))
+
+    mocker.patch.object(manager, "MAX_RECORD_SIZE", 100)
+    with pytest.raises(ValueError, match="extension header of \\d+ bytes, over the 100 byte limit"):
+        p.update(None)
+    assert stored(ws) == before
+
+
+@pytest.mark.parametrize(
+    ("fmt", "pax_headers"),
+    [
+        # old GNU sparse member, type S
+        (tarfile.GNU_FORMAT, None),
+        # pax sparse 0.0, 0.1 and 1.0, marked by GNU.sparse.* keys
+        (tarfile.PAX_FORMAT, {"GNU.sparse.size": "1", "GNU.sparse.offset": "0", "GNU.sparse.numbytes": "1"}),
+        (tarfile.PAX_FORMAT, {"GNU.sparse.map": "0,1"}),
+        (tarfile.PAX_FORMAT, {"GNU.sparse.major": "1", "GNU.sparse.minor": "0", "GNU.sparse.realsize": "1"}),
+    ],
+)
+def test_sparse_member_fails_and_keeps_previous_results(helpers, serve, fmt, pax_headers):
+    ws, p = new_provider(helpers)
+    serve(make_archive())
+    p.update(None)
+    before = stored(ws)
+
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w", format=fmt) as tar:
+        info = tarfile.TarInfo("data/2026/1xxx/CVE-2026-1234.json")
+        if pax_headers:
+            info.pax_headers = pax_headers
+        else:
+            info.type = tarfile.GNUTYPE_SPARSE
+        # a 1.0 sparse map at the start of the data: zero entries
+        info.size = 512
+        tar.addfile(info, io.BytesIO(b"0\n".ljust(512, b"\0")))
+    serve(zstandard.ZstdCompressor().compress(buf.getvalue()))
+
+    with pytest.raises(ValueError, match="is a sparse file"):
+        p.update(None)
+    assert stored(ws) == before
+
+
+def test_default_source():
+    assert cve5.Config().url == "https://data.anchore.io/security/cve/enriched/json/v5/latest.json"
+
+
+def test_default_source_requests(helpers, serve):
+    serve(make_archive())
+    ws = helpers.provider_workspace_helper(name=cve5.Provider.name())
+    p = cve5.Provider(root=ws.root, config=cve5.Config())
+    p.update(None)
+
+    assert [url for url, _ in serve.calls] == [
+        "https://data.anchore.io/security/cve/enriched/json/v5/latest.json",
+        "https://data.anchore.io/security/cve/enriched/json/v5/" + ARCHIVE_PATH,
+    ]
+
+
+def test_user_agent_is_passed_through(helpers, serve):
+    serve(make_archive())
+    _, p = new_provider(helpers)
+    p.update(None)
+
+    assert [url for url, _ in serve.calls] == [MANIFEST_URL, ARCHIVE_URL]
+    for _, kwargs in serve.calls:
+        assert kwargs["user_agent"].startswith("anchore/vunnel-")
+
+
+def test_source_from_environment_takes_precedence(helpers, serve, tmp_path, monkeypatch):
+    yaml_url = "https://example.test/from-yaml/latest.json"
+    env_url = "https://example.test/cve5/latest.json"
+    cfg_file = tmp_path / ".vunnel.yaml"
+    cfg_file.write_text(f"providers:\n  cve5:\n    url: {yaml_url}\n")
+
+    assert config.load(str(cfg_file)).providers.cve5.url == yaml_url
+
+    monkeypatch.setenv("VUNNEL_PROVIDERS_CVE5_URL", env_url)
+    cfg = config.load(str(cfg_file))
+    assert cfg.providers.cve5.url == env_url
+
+    # another archive layout: records under cves/<year>/<bucket>xxx/
+    serve(make_archive(layout=lambda name: f"cves/{name.split('-')[1]}/{name.split('-')[2][:2]}xxx/{name}"))
+    ws = helpers.provider_workspace_helper(name=cve5.Provider.name())
+    p = cve5.Provider(root=ws.root, config=cfg.providers.cve5)
+    p.update(None)
+
+    assert [url for url, _ in serve.calls] == [env_url, "https://example.test/cve5/" + ARCHIVE_PATH]
+    assert stored(ws) == expected_records()
+
+
+def test_each_run_replaces_results(helpers, serve):
+    ws, p = new_provider(helpers)
+    serve(make_archive())
+    p.update(None)
+    assert len(stored(ws)) == 5
+
+    serve(make_archive(exclude=("CVE-2026-41608.json",)))
+    p.update(None)
+    assert stored(ws) == expected_records(exclude=("CVE-2026-41608.json",))
+    assert len(stored(ws)) == 4
+
+
+def _http_404(url):
+    return requests.HTTPError(f"404 Client Error: Not Found for url: {url}")
+
+
+def _cut(data: bytes) -> bytes:
+    return data[:-1500]
+
+
+FIRST = make_archive()
+CUT = _cut(FIRST)
+HALF_RECORD = _read(os.path.join(FIXTURES, "CVE-2026-85091.json"))
+HALF_RECORD = HALF_RECORD[: len(HALF_RECORD) // 2]
+
+
+def _with_cve_id(cve_id: str) -> bytes:
+    record = orjson.loads(_read(os.path.join(FIXTURES, "CVE-2026-85091.json")))
+    record["cveMetadata"]["cveId"] = cve_id
+    return orjson.dumps(record)
+
+
+@pytest.mark.parametrize(
+    ("name", "setup", "match"),
+    [
+        ("manifest-404", {"errors": {MANIFEST_URL: _http_404}}, MANIFEST_URL),
+        ("archive-404", {"errors": {ARCHIVE_URL: _http_404}}, ARCHIVE_URL),
+        # checksum computed over the cut file, so the stream is what fails
+        ("truncated", {"archive": CUT}, ARCHIVE_URL),
+        ("checksum-mismatch", {"archive": FIRST, "manifest": {**manifest_for(FIRST), "checksum": PUBLISHED_CHECKSUM}}, ARCHIVE_URL),
+        ("no-records", {"archive": make_archive(records=False)}, ARCHIVE_URL),
+        # a deliberate edit of a real record: half of its bytes, so it is not valid JSON
+        ("not-json", {"archive": make_archive(replace={"CVE-2026-85091.json": HALF_RECORD})}, "CVE-2026-85091.json"),
+        ("manifest-not-object", {"manifest": b"[]"}, MANIFEST_URL),
+        ("manifest-without-path", {"manifest": {"checksum": PUBLISHED_CHECKSUM}}, MANIFEST_URL),
+        ("manifest-without-checksum", {"manifest": {"path": ARCHIVE_PATH}}, MANIFEST_URL),
+        ("manifest-not-json", {"manifest": b"<html>"}, MANIFEST_URL),
+        ("checksum-not-string", {"manifest": {"path": ARCHIVE_PATH, "checksum": 1}}, MANIFEST_URL),
+        ("checksum-bare-hex", {"manifest": {**manifest_for(FIRST), "checksum": PUBLISHED_CHECKSUM.removeprefix("sha256:")}}, MANIFEST_URL),
+        ("checksum-unknown-label", {"manifest": {**manifest_for(FIRST), "checksum": PUBLISHED_CHECKSUM.replace("sha256", "sha512")}}, MANIFEST_URL),
+        # the checksum comes from the same manifest, so an archive elsewhere is refused before it is fetched
+        ("archive-other-host", {"manifest": {**manifest_for(FIRST), "path": "https://other.test/" + ARCHIVE_PATH}}, MANIFEST_URL),
+        ("archive-other-host-relative", {"manifest": {**manifest_for(FIRST), "path": "//other.test/" + ARCHIVE_PATH}}, MANIFEST_URL),
+        ("archive-other-scheme", {"manifest": {**manifest_for(FIRST), "path": "http://example.test/cve5/v5/" + ARCHIVE_PATH}}, MANIFEST_URL),
+        ("record-not-object", {"archive": make_archive(replace={"CVE-2026-85091.json": b"[]"})}, "CVE-2026-85091.json"),
+        ("record-without-cve-id", {"archive": make_archive(replace={"CVE-2026-85091.json": b'{"foo": 1}'})}, "CVE-2026-85091.json"),
+        ("cve-id-without-year", {"archive": make_archive(replace={"CVE-2026-85091.json": _with_cve_id("CVE2026")})}, "CVE-2026-85091.json"),
+        # the identifier becomes a flat-file store path, so a traversal must not get that far
+        ("cve-id-traversal", {"archive": make_archive(replace={"CVE-2026-85091.json": _with_cve_id("CVE-2026-1/../../../x")})}, "CVE-2026-85091.json"),
+    ],
+)
+def test_bad_source_fails_and_keeps_previous_results(helpers, serve, name, setup, match):  # noqa: ARG001
+    ws, p = new_provider(helpers)
+    serve(FIRST)
+    p.update(None)
+    before = stored(ws)
+    assert len(before) == 5
+
+    # serve() keeps the first run's archive and manifest unless the case replaces them
+    serve(**setup)
+    with pytest.raises(Exception, match=match) as exc:
+        p.update(None)
+
+    assert match in str(exc.value)
+    assert stored(ws) == before
+
+
+def test_schema_valid_and_snapshot(helpers, serve):
+    serve(make_archive())
+    ws = helpers.provider_workspace_helper(name=cve5.Provider.name(), snapshot_prefix="records")
+    p = cve5.Provider(root=ws.root, config=cve5.Config(url=MANIFEST_URL))
+    p.config.runtime.result_store = result.StoreStrategy.FLAT_FILE
+    p.update(None)
+
+    assert ws.num_result_entries() == 5
+    assert ws.result_schemas_valid(require_entries=True)
+    for f in ws.result_files():
+        assert orjson.loads(_read(f))["schema"].endswith("schema/vulnerability/cve5/schema-5.2.0.json")
+    ws.assert_result_snapshots()
+
+
+def test_schema_invalid_record_is_written_unchanged(helpers, serve):
+    serve(make_archive(include=(INVALID,)))
+    ws, p = new_provider(helpers, store=result.StoreStrategy.FLAT_FILE)
+    p.update(None)
+
+    # the run succeeds and the record is stored as published, even though it fails the schema
+    assert ws.num_result_entries() == 6
+    items = [orjson.loads(_read(f))["item"] for f in ws.result_files()]
+    assert orjson.loads(_read(os.path.join(FIXTURES, INVALID))) in items
+    with pytest.raises(jsonschema.ValidationError):
+        ws.result_schemas_valid()
+
+
+def test_member_name_is_escaped_in_errors(helpers, serve):
+    # a newline in a member name must not add a line to the log or error text
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w") as tar:
+        info = tarfile.TarInfo("data/a\nforged/CVE-2026-1234.json")
+        info.size = len(b"not json")
+        tar.addfile(info, io.BytesIO(b"not json"))
+    serve(zstandard.ZstdCompressor().compress(buf.getvalue()))
+    ws, p = new_provider(helpers)
+
+    with pytest.raises(ValueError, match="is not valid JSON") as e:
+        p.update(None)
+    assert "\n" not in str(e.value)
