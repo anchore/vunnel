@@ -6,12 +6,13 @@ from datetime import datetime
 from pathlib import Path
 from unittest.mock import Mock, patch
 
+import oras.auth
 import pytest
 import zstandard
 
 from vunnel import workspace
 from vunnel.tool.fixdate.finder import Result
-from vunnel.tool.fixdate.grype_db_first_observed import Store, cpe_to_v6_format
+from vunnel.tool.fixdate.grype_db_first_observed import Store, _FailFastOrasClient, cpe_to_v6_format
 
 
 class DatabaseFixture:
@@ -225,7 +226,7 @@ class TestStore:
         )
         assert len(results) == 1
 
-    @patch("oras.client.OrasClient")
+    @patch("vunnel.tool.fixdate.grype_db_first_observed._FailFastOrasClient")
     @patch("vunnel.tool.fixdate.grype_db_first_observed._ProgressLoggingOrasClient")
     def test_download_success(self, mock_oras_client_class, mock_oras_client_constructor, tmpdir):
         # create workspace and store
@@ -274,7 +275,7 @@ class TestStore:
         # verify the zstd file was removed
         assert not download_zst_path.exists()
 
-    @patch("oras.client.OrasClient")
+    @patch("vunnel.tool.fixdate.grype_db_first_observed._FailFastOrasClient")
     @patch("vunnel.tool.fixdate.grype_db_first_observed._ProgressLoggingOrasClient")
     def test_download_failure(self, mock_oras_client_class, mock_oras_client_constructor, tmpdir):
         # create workspace and store
@@ -298,7 +299,7 @@ class TestStore:
         with pytest.raises(Exception, match="Download failed"):
             store.download()
 
-    @patch("oras.client.OrasClient")
+    @patch("vunnel.tool.fixdate.grype_db_first_observed._FailFastOrasClient")
     @patch("vunnel.tool.fixdate.grype_db_first_observed._ProgressLoggingOrasClient")
     def test_download_not_found(self, mock_oras_client_class, mock_oras_client_constructor, tmpdir):
         # create workspace and store
@@ -324,6 +325,64 @@ class TestStore:
         assert store._not_found is True
         assert store._downloaded is True
 
+    @pytest.mark.parametrize(
+        "listed, providers_error, outcome",
+        [
+            pytest.param(False, None, "not-found", id="refused for a provider missing from the published list"),
+            pytest.param(True, None, "raises", id="refused for a provider in the published list"),
+            pytest.param(False, ValueError("Cannot respond to request for authentication."), "raises", id="refused and the list cannot be fetched"),
+        ],
+    )
+    @patch("vunnel.tool.fixdate.grype_db_first_observed._FailFastOrasClient")
+    @patch("vunnel.tool.fixdate.grype_db_first_observed._ProgressLoggingOrasClient")
+    def test_download_refused(self, mock_oras_client_class, mock_oras_client_constructor, tmpdir, caplog, listed, providers_error, outcome):
+        ws = workspace.Workspace(tmpdir, "cve5", create=True)
+        store = Store(ws)
+
+        mock_digest_client = Mock()
+        mock_oras_client_constructor.return_value = mock_digest_client
+        mock_digest_client.do_request.return_value = Mock(status_code=200, headers={"Docker-Content-Digest": "sha256:test123"})
+
+        refusal = ValueError("Cannot respond to request for authentication.")
+
+        # ghcr refuses the provider's own image and answers for the published providers list
+        def pull(target, outdir):
+            if not target.endswith("/providers:latest"):
+                raise refusal
+            if providers_error:
+                raise providers_error
+            Path(outdir).mkdir(parents=True, exist_ok=True)
+            (Path(outdir) / "providers.txt").write_text("nvd\n" + ("cve5\n" if listed else "github\n"))
+
+        mock_client = Mock()
+        mock_client.pull.side_effect = pull
+        mock_oras_client_class.return_value = mock_client
+
+        if outcome == "raises":
+            with pytest.raises(ValueError, match="Cannot respond to request for authentication"):
+                store.download()
+            return
+
+        with caplog.at_level(logging.WARNING):
+            store.download()
+
+        assert store._not_found is True
+        assert store._downloaded is True
+        assert any("no fix date database found for provider cve5" in r.message and r.levelno == logging.WARNING for r in caplog.records)
+        assert store.get("CVE-2023-0001", "pkg", "1.0") == []
+
+    def test_auth_refusal_is_not_retried(self):
+        client = _FailFastOrasClient()
+        client.session = Mock()
+        client.session.request.return_value = Mock(status_code=401, headers={})
+        client.auth.authenticate_request = Mock(return_value=({}, False))
+
+        with patch("oras.decorator.time.sleep") as sleep, pytest.raises(oras.auth.AuthenticationException, match="Cannot respond to request for authentication"):
+            client.do_request("https://ghcr.io/v2/anchore/grype-db-observed-fix-date/cve5/manifests/latest", "HEAD")
+
+        sleep.assert_not_called()
+        client.session.request.assert_called_once()
+
     def test_download_creates_directories(self, tmpdir):
         # create workspace and store
         ws = workspace.Workspace(tmpdir, "test-db", create=True)
@@ -338,7 +397,7 @@ class TestStore:
         assert not store.db_path.parent.exists()
 
         with (
-            patch("oras.client.OrasClient") as mock_oras_client_constructor,
+            patch("vunnel.tool.fixdate.grype_db_first_observed._FailFastOrasClient") as mock_oras_client_constructor,
             patch("vunnel.tool.fixdate.grype_db_first_observed._ProgressLoggingOrasClient") as mock_oras_client_class,
         ):
             # mock oras client for _get_remote_digest
@@ -366,7 +425,7 @@ class TestStore:
             # verify directory was created
             assert store.db_path.parent.exists()
 
-    @patch("oras.client.OrasClient")
+    @patch("vunnel.tool.fixdate.grype_db_first_observed._FailFastOrasClient")
     @patch("vunnel.tool.fixdate.grype_db_first_observed._ProgressLoggingOrasClient")
     def test_get_after_not_found_download(self, mock_oras_client_class, mock_oras_client_constructor, tmpdir):
         # create workspace and store
@@ -397,7 +456,7 @@ class TestStore:
         )
         assert results == []
 
-    @patch("oras.client.OrasClient")
+    @patch("vunnel.tool.fixdate.grype_db_first_observed._FailFastOrasClient")
     @patch("vunnel.tool.fixdate.grype_db_first_observed._ProgressLoggingOrasClient")
     def test_find_after_not_found_download(self, mock_oras_client_class, mock_oras_client_constructor, tmpdir):
         # create workspace and store
@@ -428,7 +487,7 @@ class TestStore:
         )
         assert results == []
 
-    @patch("oras.client.OrasClient")
+    @patch("vunnel.tool.fixdate.grype_db_first_observed._FailFastOrasClient")
     @patch("vunnel.tool.fixdate.grype_db_first_observed._ProgressLoggingOrasClient")
     def test_get_changed_vuln_ids_since_after_not_found(self, mock_oras_client_class, mock_oras_client_constructor, tmpdir):
         # create workspace and store
@@ -469,7 +528,7 @@ class TestStore:
                 fix_version="1.0.0",
             )
 
-    @patch("oras.client.OrasClient")
+    @patch("vunnel.tool.fixdate.grype_db_first_observed._FailFastOrasClient")
     @patch("vunnel.tool.fixdate.grype_db_first_observed._ProgressLoggingOrasClient")
     def test_skip_download_with_local_db(self, mock_oras_client_class, mock_oras_client_constructor, tmpdir):
         ws = workspace.Workspace(tmpdir, "test-db", create=True)
@@ -493,7 +552,7 @@ class TestStore:
         assert len(results) == 1
         assert results[0].kind == "first-observed"
 
-    @patch("oras.client.OrasClient")
+    @patch("vunnel.tool.fixdate.grype_db_first_observed._FailFastOrasClient")
     @patch("vunnel.tool.fixdate.grype_db_first_observed._ProgressLoggingOrasClient")
     def test_skip_download_without_local_db(self, mock_oras_client_class, mock_oras_client_constructor, tmpdir, caplog):
         ws = workspace.Workspace(tmpdir, "test-db", create=True)
@@ -511,7 +570,7 @@ class TestStore:
         assert store.get("CVE-2023-0001", "cpe:2.3:a:apache:httpd:2.4.41:*:*:*:*:*:*:*", "2.4.42") == []
         assert store.find("CVE-2023-0001", "cpe:2.3:a:apache:httpd:2.4.41:*:*:*:*:*:*:*", "2.4.42") == []
 
-    @patch("oras.client.OrasClient")
+    @patch("vunnel.tool.fixdate.grype_db_first_observed._FailFastOrasClient")
     @patch.dict("os.environ", {"GITHUB_TOKEN": "test-token"})
     @patch("vunnel.tool.fixdate.grype_db_first_observed._ProgressLoggingOrasClient")
     def test_download_with_github_token(self, mock_oras_client_class, mock_oras_client_constructor, tmpdir):
@@ -925,7 +984,7 @@ class TestStore:
             )
             assert len(results) == expected_count, f"Case insensitive full_cpe test failed for '{cpe}': got {len(results)}, expected {expected_count}"
 
-    @patch("oras.client.OrasClient")
+    @patch("vunnel.tool.fixdate.grype_db_first_observed._FailFastOrasClient")
     @patch("vunnel.tool.fixdate.grype_db_first_observed._ProgressLoggingOrasClient")
     def test_download_with_digest_caching_skips_when_unchanged(self, mock_oras_client_class, mock_oras_client_constructor, tmpdir):
         """test that download is skipped when digest matches"""
@@ -962,7 +1021,7 @@ class TestStore:
         # verify database file unchanged
         assert store.db_path.read_text() == "existing db"
 
-    @patch("oras.client.OrasClient")
+    @patch("vunnel.tool.fixdate.grype_db_first_observed._FailFastOrasClient")
     @patch("vunnel.tool.fixdate.grype_db_first_observed._ProgressLoggingOrasClient")
     def test_download_with_digest_caching_downloads_when_changed(self, mock_oras_client_class, mock_oras_client_constructor, tmpdir):
         """test that download proceeds when digest changes"""
@@ -1007,7 +1066,7 @@ class TestStore:
         assert store.digest_path.read_text().strip() == new_digest
         assert store.db_path.read_bytes() == b"new db content"
 
-    @patch("oras.client.OrasClient")
+    @patch("vunnel.tool.fixdate.grype_db_first_observed._FailFastOrasClient")
     @patch("vunnel.tool.fixdate.grype_db_first_observed._ProgressLoggingOrasClient")
     def test_download_with_digest_resolution_failure_proceeds_normally(self, mock_oras_client_class, mock_oras_client_constructor, tmpdir):
         """test that download works when digest resolution fails"""
@@ -1041,7 +1100,7 @@ class TestStore:
         # verify database file exists
         assert store.db_path.read_bytes() == b"db content"
 
-    @patch("oras.client.OrasClient")
+    @patch("vunnel.tool.fixdate.grype_db_first_observed._FailFastOrasClient")
     @patch("vunnel.tool.fixdate.grype_db_first_observed._ProgressLoggingOrasClient")
     def test_download_with_missing_digest_file_downloads(self, mock_oras_client_class, mock_oras_client_constructor, tmpdir):
         """test that download proceeds when digest file is missing"""
@@ -1080,7 +1139,7 @@ class TestStore:
         # verify digest file was created
         assert store.digest_path.read_text().strip() == test_digest
 
-    @patch("oras.client.OrasClient")
+    @patch("vunnel.tool.fixdate.grype_db_first_observed._FailFastOrasClient")
     @patch("vunnel.tool.fixdate.grype_db_first_observed._ProgressLoggingOrasClient")
     def test_download_with_oras_resolve_exception_downloads(self, mock_oras_client_class, mock_oras_client_constructor, tmpdir):
         """test that download proceeds when oras resolve raises exception"""
@@ -1111,7 +1170,7 @@ class TestStore:
         # verify database file exists
         assert store.db_path.exists()
 
-    @patch("oras.client.OrasClient")
+    @patch("vunnel.tool.fixdate.grype_db_first_observed._FailFastOrasClient")
     @patch("vunnel.tool.fixdate.grype_db_first_observed._ProgressLoggingOrasClient")
     def test_download_uncompressed_db_file(self, mock_oras_client_class, mock_oras_client_constructor, tmpdir):
         """test that download handles uncompressed .db file (no .zst)"""
@@ -1225,7 +1284,7 @@ class TestStore:
         assert isinstance(result, Result)
         assert result.kind == "first-observed"
 
-    @patch("oras.client.OrasClient")
+    @patch("vunnel.tool.fixdate.grype_db_first_observed._FailFastOrasClient")
     def test_resolve_image_ref_fallback(self, mock_oras_client_constructor, tmpdir):
         """test that _resolve_image_ref falls back from latest-zstd to latest"""
         ws = workspace.Workspace(tmpdir, "test-db", create=True)
