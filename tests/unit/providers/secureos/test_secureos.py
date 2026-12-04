@@ -116,6 +116,31 @@ class TestParser:
 
         assert counter == 1
 
+    def test_download_sha256_mismatch_raises(self, monkeypatch, tmpdir, auto_fake_fixdate_finder):
+        class Response:
+            content = json.dumps(
+                {
+                    "latest_url": "https://security.secureos.io/v1/secdb.json.gz",
+                    "sha256": "0" * 64,
+                }
+            ).encode()
+
+        def download_to_file(url, file_path, logger, timeout, user_agent):
+            with open(file_path, "wb") as f:
+                f.write(b"untrusted content")
+
+        monkeypatch.setattr("vunnel.providers.secureos.parser.http.get", lambda *args, **kwargs: Response())
+        monkeypatch.setattr("vunnel.providers.secureos.parser.http.download_to_file", download_to_file)
+
+        p = Parser(
+            workspace=workspace.Workspace(tmpdir, "test", create=True),
+            url="https://security.secureos.io/v1/latest.json",
+            namespace="secureos",
+        )
+
+        with pytest.raises(ValueError, match="SHA256 verification failed"):
+            p._download()
+
     def test_normalize(self, mock_parsed_data, tmpdir, auto_fake_fixdate_finder):
         p = Parser(
             workspace=workspace.Workspace(tmpdir, "test", create=True),
@@ -139,7 +164,8 @@ class TestParser:
         )
 
 
-def test_provider_schema(helpers, disable_get_requests, auto_fake_fixdate_finder):
+def test_provider_schema(helpers, disable_get_requests, monkeypatch, auto_fake_fixdate_finder):
+    monkeypatch.setattr(Parser, "_download", lambda self: None)
     workspace = helpers.provider_workspace_helper(
         name=Provider.name(),
         input_fixture="test-fixtures/input",
@@ -155,6 +181,7 @@ def test_provider_schema(helpers, disable_get_requests, auto_fake_fixdate_finder
 
 
 def test_provider_via_snapshot(helpers, disable_get_requests, monkeypatch, auto_fake_fixdate_finder):
+    monkeypatch.setattr(Parser, "_download", lambda self: None)
     workspace = helpers.provider_workspace_helper(
         name=Provider.name(),
         input_fixture="test-fixtures/input",

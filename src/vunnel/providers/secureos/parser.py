@@ -142,7 +142,8 @@ class Parser:
             self._db_filename = json_filename
 
         except Exception:
-            self.logger.exception(f"ignoring error processing secdb for {self.url}")
+            self.logger.exception(f"error processing secdb for {self.url}")
+            raise
 
     def _load(self) -> Generator[tuple[str, dict[str, Any]]]:
         """
