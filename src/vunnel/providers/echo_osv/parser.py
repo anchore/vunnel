@@ -20,7 +20,16 @@ if TYPE_CHECKING:
 # Only ingest advisories with affected entries in these ecosystems.
 # The Echo OSV feed also contains "Echo" ecosystem entries for OS-level
 # packages, which are already handled by the existing "echo" OS provider.
-_LANGUAGE_ECOSYSTEMS = frozenset({"Echo:PyPi", "Echo:npm", "Echo:Maven", "Echo:Go"})
+_LANGUAGE_ECOSYSTEMS = frozenset(
+    {
+        "Echo:PyPI",
+        "Echo:PyPi",  # legacy spelling retained for older feed records
+        "Echo:npm",
+        "Echo:Maven",
+        "Echo:NuGet",
+        "Echo:Go",
+    },
+)
 
 
 class Parser:
@@ -71,7 +80,7 @@ class Parser:
     @staticmethod
     def _has_language_ecosystem(entry: dict[str, Any]) -> bool:
         """Return True if at least one affected entry targets a language ecosystem."""
-        for affected in entry.get("affected", []):
+        for affected in entry.get("affected") or []:
             eco = affected.get("package", {}).get("ecosystem", "")
             if eco in _LANGUAGE_ECOSYSTEMS:
                 return True
@@ -81,9 +90,9 @@ class Parser:
     def _filter_language_affected(entry: dict[str, Any]) -> dict[str, Any]:
         """Return a copy of the entry with only language-ecosystem affected entries."""
         filtered = [
-            a
-            for a in entry.get("affected", [])
-            if a.get("package", {}).get("ecosystem", "") in _LANGUAGE_ECOSYSTEMS
+            affected
+            for affected in entry.get("affected") or []
+            if affected.get("package", {}).get("ecosystem", "") in _LANGUAGE_ECOSYSTEMS
         ]
         result = dict(entry)
         result["affected"] = filtered
@@ -93,28 +102,37 @@ class Parser:
         self,
         entry: dict[str, Any],
     ) -> tuple[str, str, dict[str, Any]] | None:
-        if not self._has_language_ecosystem(entry):
+        vuln_id = entry.get("id", "")
+        if not vuln_id:
+            return None
+
+        # OSV permits withdrawn records with no affected entries. Keep these
+        # source-level tombstones so downstream databases can reject stale Echo
+        # language advisories even though their former ecosystem is no longer
+        # present in the record. OS-only records that still carry affected
+        # entries remain excluded below.
+        withdrawn_without_affected = (
+            vuln_id.startswith("ECHO-") and bool(entry.get("withdrawn")) and not entry.get("affected")
+        )
+        if not self._has_language_ecosystem(entry) and not withdrawn_without_affected:
             return None
 
         record = self._filter_language_affected(entry)
 
-        vuln_id = record.get("id", "")
-        if not vuln_id:
-            return None
+        vuln_schema = record.get("schema_version", "1.9.1")
 
-        vuln_schema = record.get("schema_version", "1.7.5")
-
-        # Mark as an advisory record so grype routes the affected ranges into
-        # the unaffected-package store (Echo ships patched builds of upstream
-        # PyPI/npm packages; treating these as "X is vulnerable" would false-
-        # positive every non-Echo consumer).
-        record.setdefault("database_specific", {}).setdefault("anchore", {})["record_type"] = "advisory"
+        # Mark the records as advisories for downstream consumers. The OSV
+        # ranges describe vulnerable versions ending at Echo's fixed build;
+        # Grype derives unaffected ranges from those boundaries.
+        database_specific = record.get("database_specific") or {}
+        anchore = database_specific.get("anchore") or {}
+        anchore["record_type"] = "advisory"
+        database_specific["anchore"] = anchore
+        record["database_specific"] = database_specific
 
         # Merge OSV 1.7 `upstream` into `aliases` (deduped, preserving order).
-        # The live feed carries the patched-upstream CVE in `upstream`, but
-        # grype's OSV transformer only reads `aliases`/`related`; without this
-        # merge the unaffected record can't be cross-referenced to GHSA/NVD
-        # matches for the same CVE.
+        # Keep this compatibility merge for consumers that do not yet read the
+        # OSV 1.7 `upstream` field directly.
         upstream = record.get("upstream") or []
         if upstream:
             existing = record.get("aliases") or []
@@ -127,7 +145,8 @@ class Parser:
         self.fixdater.download()
 
         for entry in self._load(archive_bytes):
-            osv.patch_fix_date(entry, self.fixdater)
             result = self._normalize(entry)
             if result is not None:
-                yield result
+                vuln_id, vuln_schema, record = result
+                osv.patch_fix_date(record, self.fixdater)
+                yield vuln_id, vuln_schema, record

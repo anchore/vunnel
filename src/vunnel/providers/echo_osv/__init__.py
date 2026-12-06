@@ -24,7 +24,7 @@ class Config:
 
 
 class Provider(provider.Provider):
-    __schema__ = schema.OSVSchema("1.7.5")
+    __schema__ = schema.OSVSchema("1.9.1")
     __distribution_version__ = int(__schema__.major_version)
 
     _url = "https://advisory.echohq.com/osv/all.zip"
