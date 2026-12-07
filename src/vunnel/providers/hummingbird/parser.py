@@ -16,8 +16,7 @@ from vunnel.utils.csaf_types import (
     Vulnerability,
     from_path,
 )
-
-from .csaf_client import CSAFVEXClient
+from vunnel.utils.csaf_vex_client import CSAFVEXClient
 
 if TYPE_CHECKING:
     import logging

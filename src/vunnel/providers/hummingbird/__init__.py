@@ -6,8 +6,8 @@ from typing import TYPE_CHECKING
 
 from vunnel import provider, result, schema
 from vunnel.utils import timer
+from vunnel.utils.csaf_vex_client import CSAFVEXClient
 
-from .csaf_client import CSAFVEXClient
 from .parser import Parser
 
 if TYPE_CHECKING:
