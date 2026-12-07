@@ -38,6 +38,10 @@ class Config:
     # CSAF is the only RHSA source now. A value of "OVAL" logs a warning and falls back to CSAF.
     rhsa_source: str = "CSAF"
     ignore_hydra_errors: bool = False
+    # read Red Hat's CSAF VEX feed and add a not-affected entry for each binary rpm it lists only as
+    # not affected on a platform. Off by default: it adds the VEX feed archive (~870 MB compressed in
+    # December 2026) to every run.
+    vex_binary_not_affected: bool = False
 
 
 class Provider(provider.Provider):
@@ -69,6 +73,7 @@ class Provider(provider.Provider):
             skip_namespaces=self.config.skip_namespaces,
             logger=self.logger,
             skip_download=self.config.runtime.skip_download,
+            vex_binary_not_affected=self.config.vex_binary_not_affected,
         )
 
     @classmethod

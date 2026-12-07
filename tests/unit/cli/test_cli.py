@@ -612,6 +612,7 @@ providers:
     skip_namespaces:
       - rhel:3
       - rhel:4
+    vex_binary_not_affected: false
   rocky:
     request_timeout: 125
     runtime:
