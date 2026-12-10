@@ -353,11 +353,24 @@ _REST_SEVERITY_MAP = {
 }
 
 
-def _version_key(version: str) -> tuple[int, ...] | None:
-    parts = re.findall(r"\d+", version)
-    if not parts:
+def _version_key(version: str) -> tuple[tuple[int, ...], int, tuple] | None:
+    # Build metadata does not affect version precedence.
+    version = version.strip().split("+", 1)[0]
+    first_digit = re.search(r"\d", version)
+    if not first_digit:
         return None
-    return tuple(int(p) for p in parts)
+
+    release, separator, prerelease = version[first_digit.start() :].partition("-")
+    release_parts = re.findall(r"\d+", release)
+    if not release_parts:
+        return None
+    release_key = tuple(int(p) for p in release_parts)
+
+    if not separator:
+        return release_key, 1, ()
+
+    prerelease_key = tuple((0, int(identifier)) if identifier.isdigit() else (1, identifier) for identifier in prerelease.split("."))
+    return release_key, 0, prerelease_key
 
 
 def select_fix_version(version_range: str, patched_versions: str) -> str | None:
