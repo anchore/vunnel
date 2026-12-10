@@ -10,8 +10,8 @@ from pathlib import Path
 import pytest
 import zstandard
 
-from vunnel.providers.hummingbird import csaf_client
-from vunnel.providers.hummingbird.csaf_client import CSAFVEXClient
+from vunnel.utils import csaf_vex_client
+from vunnel.utils.csaf_vex_client import CSAFVEXClient
 
 FEED_BASE = "https://example.com/feed"
 FEED_URL = f"{FEED_BASE}/archive_latest.txt"
@@ -74,7 +74,7 @@ def serve(monkeypatch, responses: dict, requested: list[str] | None = None) -> N
         content, headers = entry if isinstance(entry, tuple) else (entry, {})
         return FakeResponse(content, headers)
 
-    monkeypatch.setattr(csaf_client.http, "get", fake_get)
+    monkeypatch.setattr(csaf_vex_client.http, "get", fake_get)
 
 
 def make_client(workspace: FakeWorkspace) -> CSAFVEXClient:
@@ -142,7 +142,7 @@ class TestArchiveDownload:
 
         make_client(ws)
 
-        for name in csaf_client.LEGACY_STATE_FILES:
+        for name in csaf_vex_client.LEGACY_STATE_FILES:
             assert not os.path.exists(os.path.join(ws.input_path, name))
 
 
@@ -207,13 +207,13 @@ class TestStrayFileCleanup:
         # timestamp files from the previous incremental flow linger in cached
         # workspaces; they must be scrubbed so they don't persist forever
         ws = FakeWorkspace(tmp_path)
-        for name in csaf_client.LEGACY_STATE_FILES:
+        for name in csaf_vex_client.LEGACY_STATE_FILES:
             write_input(ws, name, "2026-06-01T00:00:00+00:00")
         serve(monkeypatch, base_responses())
 
         make_client(ws)
 
-        for name in csaf_client.LEGACY_STATE_FILES:
+        for name in csaf_vex_client.LEGACY_STATE_FILES:
             assert not os.path.exists(os.path.join(ws.input_path, name))
 
 
@@ -271,3 +271,55 @@ class TestChangesAndDeletions:
         make_client(ws)
 
         assert not os.path.exists(advisory_path(ws, "2026/cve-2026-0009.json"))
+
+
+class TestInputSubdir:
+    def make_subdir_client(self, workspace: FakeWorkspace) -> CSAFVEXClient:
+        return CSAFVEXClient(workspace=workspace, logger=logging.getLogger("test"), latest_url=FEED_URL, input_subdir="vex")
+
+    def test_feed_kept_under_subdir(self, tmp_path, monkeypatch):
+        ws = FakeWorkspace(tmp_path)
+        responses = base_responses()
+        responses[CHANGES_URL] = b"2026/cve-2026-0002.json,2026-07-03T12:00:00+00:00\n"
+        responses[f"{FEED_BASE}/2026/cve-2026-0002.json"] = b"{}"
+        serve(monkeypatch, responses)
+
+        self.make_subdir_client(ws)
+
+        vex_dir = os.path.join(ws.input_path, "vex")
+        assert os.path.exists(os.path.join(vex_dir, "advisories", "2026", "cve-2026-0001.json"))
+        assert os.path.exists(os.path.join(vex_dir, "advisories", "2026", "cve-2026-0002.json"))
+        assert os.path.exists(os.path.join(vex_dir, "changes.csv"))
+        assert os.path.exists(os.path.join(vex_dir, "deletions.csv"))
+        assert not os.path.exists(os.path.join(ws.input_path, "advisories"))
+        assert not os.path.exists(os.path.join(ws.input_path, "changes.csv"))
+
+    def test_files_outside_subdir_untouched(self, tmp_path, monkeypatch):
+        # another client sharing the workspace keeps its own archive, advisories and
+        # changes.csv at the input root
+        ws = FakeWorkspace(tmp_path)
+        other_archive = write_input(ws, "csaf_advisories_2026-07-01.tar.zst", "kept")
+        other_advisory = write_input(ws, "advisories/2026/rhsa-2026_0001.json", "{}")
+        other_changes = write_input(ws, "changes.csv", "kept")
+        serve(monkeypatch, base_responses())
+
+        self.make_subdir_client(ws)
+
+        assert os.path.exists(other_archive)
+        assert os.path.exists(other_advisory)
+        with open(other_changes) as fh:
+            assert fh.read() == "kept"
+
+
+class TestPathForCVE:
+    def test_path_is_year_directory_and_lowercase_name(self, tmp_path):
+        ws = FakeWorkspace(tmp_path)
+        client = CSAFVEXClient(workspace=ws, logger=logging.getLogger("test"), latest_url=FEED_URL, skip_download=True, input_subdir="vex")
+
+        assert client.path_for_cve("CVE-2026-43961") == os.path.join(ws.input_path, "vex", "advisories", "2026", "cve-2026-43961.json")
+
+    def test_malformed_id_has_no_path(self, tmp_path):
+        ws = FakeWorkspace(tmp_path)
+        client = make_client(ws) if False else CSAFVEXClient(workspace=ws, logger=logging.getLogger("test"), latest_url=FEED_URL, skip_download=True)
+
+        assert client.path_for_cve("GHSA-xxxx-yyyy-zzzz") is None

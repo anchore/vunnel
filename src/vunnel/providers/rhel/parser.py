@@ -22,9 +22,12 @@ from dateutil import parser as dt_parser
 from vunnel import utils
 from vunnel.providers.rhel.product_id import minor_from_dist_tag, parse_product_id
 from vunnel.providers.rhel.rhsa_provider import AffectedRelease, CSAFRHSAProvider
+from vunnel.providers.rhel.vex_not_affected import not_affected_binaries
 from vunnel.tool import fixdate
 from vunnel.utils import http_wrapper as http
 from vunnel.utils import rpm
+from vunnel.utils.csaf_types import from_path as csaf_from_path
+from vunnel.utils.csaf_vex_client import VEX_FEED_LATEST_URL, CSAFVEXClient
 from vunnel.utils.vulnerability import vulnerability_element
 
 if TYPE_CHECKING:
@@ -68,6 +71,7 @@ class Parser:
     __min_pages_dir_name__ = "min_pages"
     __full_dir_name__ = "full"
     __last_full_sync_filename__ = "last_full_sync"
+    __vex_dir_name__ = "vex"
 
     def __init__(  # noqa: PLR0913
         self,
@@ -82,6 +86,7 @@ class Parser:
         ignore_hydra_errors: bool = False,
         logger=None,
         skip_download: bool = False,
+        vex_binary_not_affected: bool = False,
     ):
         self.workspace = workspace
         if not fixdater:
@@ -99,8 +104,12 @@ class Parser:
         self.rhsa_provider_type: str | None = rhsa_provider_type
         self.ignore_hydra_errors = ignore_hydra_errors
         self.skip_download = skip_download
+        self.vex_binary_not_affected = vex_binary_not_affected
+        self.vex_client: CSAFVEXClient | None = None
 
         self.urls = [self.__summary_url__]
+        if vex_binary_not_affected:
+            self.urls.append(VEX_FEED_LATEST_URL)
 
         if not logger:
             logger = logging.getLogger(self.__class__.__name__)
@@ -385,6 +394,53 @@ class Parser:
             self.skip_download,
             self.csaf_max_workers,
         )
+
+    def _init_vex_data(self) -> None:
+        if not self.vex_binary_not_affected:
+            return
+        self.logger.info("syncing CSAF VEX documents for binary rpm not-affected verdicts")
+        self.vex_client = CSAFVEXClient(
+            workspace=self.workspace,
+            logger=self.logger,
+            max_workers=self.csaf_max_workers,
+            skip_download=self.skip_download,
+            input_subdir=self.__vex_dir_name__,
+        )
+
+    def _add_vex_not_affected(self, cve_id: str, results: list[NamespacePayload]) -> None:
+        """Add to each record a not-affected entry for every binary rpm that Red Hat's VEX document lists only
+        as not affected on the record's platform (see vex_not_affected). The entry has the shape of a Hydra
+        "Not affected" package state and covers every version of the binary. A package the record already
+        names keeps its own entry, and no record is created for a platform that has none."""
+        if self.vex_client is None or not results:
+            return
+        path = self.vex_client.path_for_cve(cve_id)
+        if path is None or not os.path.exists(path):
+            return
+
+        try:
+            binaries_by_platform = not_affected_binaries(csaf_from_path(path), cve_id)
+        except Exception:
+            self.logger.exception(f"ignoring unreadable CSAF VEX document for {cve_id}")
+            return
+
+        for result in results:
+            fixed_ins = result.payload["Vulnerability"]["FixedIn"]
+            named = {(f["Name"], f["Module"]) for f in fixed_ins}
+            binaries = binaries_by_platform.get(result.namespace.removeprefix(f"{namespace}:"), set())
+            for binary in sorted(binaries, key=lambda b: (b.name, b.module or "")):
+                if (binary.name, binary.module) in named:
+                    continue
+                fixed_ins.append(
+                    {
+                        "Name": binary.name,
+                        "Version": "0",
+                        "Module": binary.module,
+                        "VersionFormat": "rpm",
+                        "NamespaceName": result.namespace,
+                        "VendorAdvisory": {"NoAdvisory": False, "AdvisorySummary": []},
+                    },
+                )
 
     @staticmethod
     def _get_name_version(package):
@@ -1039,6 +1095,7 @@ class Parser:
         try:
             # initialize rhsa data
             self._init_rhsa_data(skip_if_exists=skip_if_exists)
+            self._init_vex_data()
 
             full_dir = os.path.join(self.cve_dir_path, self.__full_dir_name__)
             # prepare fix dates even when skipping: the finder honors its skip_download flag
@@ -1067,6 +1124,7 @@ class Parser:
                 cve_id, content = item
                 try:
                     results = self._parse_cve(cve_id, content)
+                    self._add_vex_not_affected(cve_id, results)
                     for result in results:
                         yield result.namespace, cve_id, result.payload
                 except Exception:

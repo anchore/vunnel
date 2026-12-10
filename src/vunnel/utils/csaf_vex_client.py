@@ -5,6 +5,7 @@ import contextlib
 import csv
 import email.utils
 import os
+import re
 import shutil
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
@@ -26,28 +27,36 @@ ARCHIVE_SUFFIXES = (".tar", ".tar.zst", ".tar.gz", ".tar.xz", ".tar.bz2")
 # persist in the workspace (and any cached copies of it) forever
 LEGACY_STATE_FILES = ("archive_timestamp.txt", "changes_timestamp.txt")
 
+# the feed files each document under the year of its CVE id, e.g. 2026/cve-2026-43961.json
+_CVE_ID = re.compile(r"^CVE-(?P<year>\d{4})-\d+$", re.IGNORECASE)
+
 
 class CSAFVEXClient:
-    def __init__(
+    def __init__(  # noqa: PLR0913
         self,
         workspace: Workspace,
         logger: logging.Logger,
         max_workers: int = 16,
         latest_url: str = VEX_FEED_LATEST_URL,
         skip_download: bool = False,
+        input_subdir: str = "",
     ):
+        """input_subdir keeps the feed (archive, advisories tree, changes.csv, deletions.csv) under that
+        directory of the workspace input instead of at its root, for a provider whose workspace already
+        holds another CSAF feed there; files outside it are never touched."""
         self.workspace = workspace
+        self.input_path = os.path.join(workspace.input_path, input_subdir) if input_subdir else workspace.input_path
         self.latest_url = latest_url
         self.latest_filename = "archive_latest.txt"
         self.logger = logger
         self.max_workers = max_workers
-        self.advisories_path = os.path.join(self.workspace.input_path, "advisories")
+        self.advisories_path = os.path.join(self.input_path, "advisories")
         self.archive_mod_time: datetime | None = None
 
         if not skip_download:
             self._sync()
         else:
-            self.logger.info("skipping downloads in hummingbird CSAF VEX client")
+            self.logger.info("skipping downloads in CSAF VEX client")
 
     @staticmethod
     def default_url() -> str:
@@ -64,6 +73,13 @@ class CSAFVEXClient:
                     paths.append(os.path.join(dirpath, fn))
         return sorted(paths)
 
+    def path_for_cve(self, cve_id: str) -> str | None:
+        """Return where the feed keeps the document for cve_id, whether or not it exists; None for a non-CVE id."""
+        match = _CVE_ID.match(cve_id)
+        if not match:
+            return None
+        return os.path.join(self.advisories_path, match.group("year"), f"{cve_id.lower()}.json")
+
     # ── URLs ──────────────────────────────────────────────────────────
 
     def _changes_url(self) -> str:
@@ -79,10 +95,10 @@ class CSAFVEXClient:
     # ── local paths ───────────────────────────────────────────────────
 
     def _local_changes_path(self) -> str:
-        return os.path.join(self.workspace.input_path, "changes.csv")
+        return os.path.join(self.input_path, "changes.csv")
 
     def _local_deletions_path(self) -> str:
-        return os.path.join(self.workspace.input_path, "deletions.csv")
+        return os.path.join(self.input_path, "deletions.csv")
 
     # ── download helpers ──────────────────────────────────────────────
 
@@ -118,15 +134,15 @@ class CSAFVEXClient:
             self.logger.warning(f"removing stray partial extraction: {tmp_dir}")
             shutil.rmtree(tmp_dir)
 
-        for name in os.listdir(self.workspace.input_path):
+        for name in os.listdir(self.input_path):
             if name.endswith(ARCHIVE_SUFFIXES):
                 self.logger.warning(f"removing stray archive: {name}")
                 with contextlib.suppress(OSError):
-                    os.remove(os.path.join(self.workspace.input_path, name))
+                    os.remove(os.path.join(self.input_path, name))
 
         for name in LEGACY_STATE_FILES:
             with contextlib.suppress(FileNotFoundError):
-                os.remove(os.path.join(self.workspace.input_path, name))
+                os.remove(os.path.join(self.input_path, name))
 
         http.remove_stale_partial_downloads(self.advisories_path, self.logger)
 
@@ -135,7 +151,7 @@ class CSAFVEXClient:
 
     def _download_archive(self, archive_url: str) -> None:
         archive_name = archive_url.rsplit("/", 1)[-1]
-        archive_path = os.path.join(self.workspace.input_path, archive_name)
+        archive_path = os.path.join(self.input_path, archive_name)
 
         self.logger.info(f"downloading archive: {archive_url}")
         try:
