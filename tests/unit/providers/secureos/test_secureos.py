@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import gzip
+import hashlib
 import json
 import os
+from unittest.mock import MagicMock
 
 import pytest
 from vunnel import result, workspace
@@ -139,7 +142,87 @@ class TestParser:
         )
 
 
-def test_provider_schema(helpers, disable_get_requests, auto_fake_fixdate_finder):
+    @pytest.fixture()
+    def download_parser(self, mock_raw_data, tmpdir, monkeypatch, auto_fake_fixdate_finder):
+        """
+        Returns a Parser with a stale secdb.json from an earlier run, and a function that serves latest.json and the
+        gzipped secdb with the given sha256 (the real one when None)
+        """
+        p = Parser(
+            workspace=workspace.Workspace(tmpdir, "test", create=True),
+            url="https://security.secureos.io/v1/latest.json",
+            namespace="secureos",
+        )
+        os.makedirs(p.secdb_dir_path, exist_ok=True)
+        with open(os.path.join(p.secdb_dir_path, "secdb.json"), "w") as fp:
+            fp.write(json.dumps({"packages": [], "stale": True}))
+
+        def serve(sha256: str | None = None, latest_url: str = "https://security.secureos.io/v1/secdb.json.gz"):
+            content = gzip.compress(mock_raw_data.encode())
+            metadata = {"latest_url": latest_url, "sha256": sha256 or hashlib.sha256(content).hexdigest()}
+            monkeypatch.setattr(
+                "vunnel.providers.secureos.parser.http.get",
+                lambda *args, **kwargs: MagicMock(content=json.dumps(metadata).encode()),
+            )
+
+            def download_to_file(url, path, *args, **kwargs):
+                with open(path, "wb") as fh:
+                    fh.write(content)
+
+            monkeypatch.setattr("vunnel.providers.secureos.parser.http.download_to_file", download_to_file)
+
+        return p, serve
+
+    def test_get_downloads_and_loads_a_verified_secdb(self, download_parser):
+        p, serve = download_parser
+        serve()
+
+        records = list(p.get())
+
+        assert len(records) == 1
+        assert "CVE-2025-49844" in records[0][1]
+
+    def test_get_fails_when_the_sha256_does_not_match(self, download_parser):
+        p, serve = download_parser
+        serve(sha256="0" * 64)
+
+        with pytest.raises(ValueError, match="SHA256 verification failed"):
+            list(p.get())
+
+        assert not os.path.exists(os.path.join(p.secdb_dir_path, "secdb.json.gz"))
+
+    def test_get_does_not_load_an_unverified_uncompressed_secdb(self, download_parser):
+        p, serve = download_parser
+        serve(sha256="0" * 64, latest_url="https://security.secureos.io/v1/secdb.json")
+
+        with pytest.raises(ValueError, match="SHA256 verification failed"):
+            list(p.get())
+
+        assert not os.path.exists(os.path.join(p.secdb_dir_path, "secdb.json"))
+
+    def test_get_fails_when_the_metadata_download_fails(self, download_parser, monkeypatch):
+        p, _ = download_parser
+
+        def fail(*args, **kwargs):
+            raise RuntimeError("503 Service Unavailable")
+
+        monkeypatch.setattr("vunnel.providers.secureos.parser.http.get", fail)
+
+        with pytest.raises(RuntimeError, match="503"):
+            list(p.get())
+
+    def test_get_fails_when_the_metadata_has_no_sha256(self, download_parser, monkeypatch):
+        p, _ = download_parser
+        monkeypatch.setattr(
+            "vunnel.providers.secureos.parser.http.get",
+            lambda *args, **kwargs: MagicMock(content=b'{"latest_url": "https://security.secureos.io/v1/secdb.json.gz"}'),
+        )
+
+        with pytest.raises(ValueError, match="must contain"):
+            list(p.get())
+
+
+def test_provider_schema(helpers, disable_get_requests, monkeypatch, auto_fake_fixdate_finder):
     workspace = helpers.provider_workspace_helper(
         name=Provider.name(),
         input_fixture="test-fixtures/input",
@@ -147,6 +230,9 @@ def test_provider_schema(helpers, disable_get_requests, auto_fake_fixdate_finder
     c = Config()
     c.runtime.result_store = result.StoreStrategy.FLAT_FILE
     p = Provider(root=workspace.root, config=c)
+
+    # use the secdb of the input fixture
+    monkeypatch.setattr(p.parser, "_download", lambda: None)
 
     p.update(None)
 
@@ -167,6 +253,9 @@ def test_provider_via_snapshot(helpers, disable_get_requests, monkeypatch, auto_
         root=workspace.root,
         config=c,
     )
+
+    # use the secdb of the input fixture
+    monkeypatch.setattr(p.parser, "_download", lambda: None)
 
     p.update(None)
 
