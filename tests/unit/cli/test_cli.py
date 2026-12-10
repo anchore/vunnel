@@ -203,7 +203,7 @@ providers:
       result_store: sqlite
       skip_download: false
       skip_newer_archive_check: false
-      user_agent: null
+      user_agent: anchore/vunnel-$VUNNEL_VERSION
   amazon:
     max_allowed_alas_http_403: 25
     request_timeout: 125

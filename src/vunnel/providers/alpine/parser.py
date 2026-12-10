@@ -68,11 +68,13 @@ class Parser:
         download_timeout: int = 125,
         url: str | None = None,
         security_reference_url: str | None = None,
+        user_agent: str | None = None,
     ):
         if not fixdater:
             fixdater = fixdate.default_finder(workspace)
         self.fixdater = fixdater
         self.download_timeout = download_timeout
+        self.user_agent = user_agent
         self.source_dir_path = os.path.join(
             workspace.input_path,
             self._secdb_dir_,
@@ -91,6 +93,7 @@ class Parser:
             workspace=workspace,
             logger=logger,
             download_timeout=download_timeout,
+            user_agent=user_agent,
         )
 
     def __enter__(self) -> Parser:
@@ -180,11 +183,11 @@ class Parser:
                     self.logger.exception(f"ignoring error processing secdb for {link}")
 
     def _download_metadata_url(self) -> requests.Response:
-        return http.get(self.metadata_url, self.logger, timeout=self.download_timeout)
+        return http.get(self.metadata_url, self.logger, timeout=self.download_timeout, user_agent=self.user_agent)
 
     def _download_url(self, url: str, path: str) -> None:
         self._urls.add(url)
-        http.download_to_file(url, path, self.logger, timeout=self.download_timeout)
+        http.download_to_file(url, path, self.logger, timeout=self.download_timeout, user_agent=self.user_agent)
 
     def _load(self):
         """

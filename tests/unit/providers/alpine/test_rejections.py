@@ -191,3 +191,28 @@ nginx:
         )
 
         assert rejections.url == "https://example.com/path"
+
+    def test_download_passes_user_agent(self, tmpdir, monkeypatch):
+        # gitlab.alpinelinux.org sits behind an anti-bot proxy that answers 403 to the
+        # default python-requests user-agent, so the user-agent must reach the request
+        ws = workspace.Workspace(tmpdir, "test", create=True)
+        rejections = SecurityRejections(
+            url="https://example.com",
+            workspace=ws,
+            user_agent="anchore/vunnel-1.2.3",
+        )
+
+        calls = []
+
+        def mock_download_to_file(url, dest, logger, **kwargs):
+            calls.append((url, kwargs))
+
+        from vunnel.utils import http_wrapper
+
+        monkeypatch.setattr(http_wrapper, "download_to_file", mock_download_to_file)
+
+        rejections.download()
+
+        assert len(calls) == 2
+        for _, kwargs in calls:
+            assert kwargs["user_agent"] == "anchore/vunnel-1.2.3"
