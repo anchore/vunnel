@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Optional
 
 import pytest
@@ -31,6 +31,9 @@ def test_full_config(helpers):
         ),
     )
 
+    # alpine defaults a user-agent, which the config fixture does not override
+    alpine_runtime_cfg = replace(runtime_cfg, user_agent=providers.alpine.Config().runtime.user_agent)
+
     assert cfg == config.Application(
         root="/tmp/all-the-dataz",
         log=config.Log(
@@ -41,7 +44,7 @@ def test_full_config(helpers):
         ),
         providers=config.Providers(
             alpine=providers.alpine.Config(
-                runtime=runtime_cfg,
+                runtime=alpine_runtime_cfg,
                 request_timeout=20,
             ),
             amazon=providers.amazon.Config(

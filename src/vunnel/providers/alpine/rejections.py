@@ -29,10 +29,12 @@ class SecurityRejections:
         workspace: workspace.Workspace,
         logger: logging.Logger | None = None,
         download_timeout: int = 125,
+        user_agent: str | None = None,
     ):
         self.url = url.rstrip("/")
         self.workspace = workspace
         self.download_timeout = download_timeout
+        self.user_agent = user_agent
         if logger is None:
             logger = logging.getLogger(self.__class__.__name__)
         self.logger = logger
@@ -56,7 +58,13 @@ class SecurityRejections:
             try:
                 self._urls.add(download_url)
                 self.logger.info(f"downloading security-rejections {db_type} from: {download_url}")
-                http.download_to_file(download_url, file_path, self.logger, timeout=self.download_timeout)
+                http.download_to_file(
+                    download_url,
+                    file_path,
+                    self.logger,
+                    timeout=self.download_timeout,
+                    user_agent=self.user_agent,
+                )
 
             except Exception:
                 self.logger.warning(f"failed to download security-rejections {db_type}, continuing without it", exc_info=True)

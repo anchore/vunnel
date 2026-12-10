@@ -240,6 +240,42 @@ def test_provider_via_snapshot(helpers, disable_get_requests, monkeypatch, auto_
     workspace.assert_result_snapshots()
 
 
+def test_default_user_agent_is_threaded_to_parser(helpers, auto_fake_fixdate_finder):
+    ws = helpers.provider_workspace_helper(name=Provider.name())
+    p = Provider(root=ws.root, config=Config())
+
+    assert p.config.runtime.user_agent.startswith("anchore/vunnel-")
+    assert p.parser.user_agent == p.config.runtime.user_agent
+    assert p.parser.rejections.user_agent == p.config.runtime.user_agent
+
+
+def test_parser_downloads_pass_user_agent(tmpdir, monkeypatch, auto_fake_fixdate_finder):
+    p = Parser(
+        workspace=workspace.Workspace(tmpdir, "test", create=True),
+        user_agent="anchore/vunnel-1.2.3",
+    )
+
+    calls = []
+
+    def mock_get(url, logger, **kwargs):
+        calls.append((url, kwargs))
+
+    def mock_download_to_file(url, dest, logger, **kwargs):
+        calls.append((url, kwargs))
+
+    from vunnel.utils import http_wrapper
+
+    monkeypatch.setattr(http_wrapper, "get", mock_get)
+    monkeypatch.setattr(http_wrapper, "download_to_file", mock_download_to_file)
+
+    p._download_metadata_url()
+    p._download_url("https://example.com/v3.21/main.yaml", str(tmpdir.join("main.yaml")))
+
+    assert len(calls) == 2
+    for _, kwargs in calls:
+        assert kwargs["user_agent"] == "anchore/vunnel-1.2.3"
+
+
 class TestSecurityRejectionsIntegration:
     """Integration tests for security-rejections functionality."""
 
