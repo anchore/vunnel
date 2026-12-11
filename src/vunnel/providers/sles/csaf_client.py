@@ -5,7 +5,6 @@ import tarfile
 from typing import TYPE_CHECKING
 
 from vunnel.utils import http_wrapper as http
-from vunnel.utils import jsonio
 from vunnel.utils.csaf_types import CSAFDoc
 
 if TYPE_CHECKING:
@@ -78,7 +77,7 @@ class SLESCSAFClient:
 
                 cve_id = os.path.splitext(os.path.basename(member.name))[0]
                 try:
-                    doc = CSAFDoc.from_dict(jsonio.loads(fh.read()))
+                    doc = CSAFDoc.from_json(fh.read())
                 except Exception:
                     self.logger.warning(f"failed to parse CSAF VEX doc {member.name!r}, skipping")
                     continue

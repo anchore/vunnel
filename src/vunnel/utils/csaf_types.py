@@ -1,88 +1,61 @@
 from collections.abc import Generator as IterGenerator
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Annotated, Any
 
-from mashumaro import field_options
-from mashumaro.config import BaseConfig
-from mashumaro.mixins.dict import DataClassDictMixin
-
-from vunnel.utils import jsonio
+from pydantic import ConfigDict, Field, TypeAdapter
 
 
-class OmitNoneModel(DataClassDictMixin):
-    class Config(BaseConfig):
-        omit_none = True
-
-
-def _omit_empty(d: dict[str, Any], *keys: str) -> dict[str, Any]:
-    """Every list-typed CSAF property is optional-when-empty per spec (arrays are
-    consistently `minItems: 1` where present at all) -- but a `default_factory=list`
-    field always serializes as `[]` under mashumaro's `omit_none` (which only omits
-    None, not empty collections). Drop the key entirely so re-serialized/subsetted
-    documents stay schema-valid."""
-    for key in keys:
-        if key in d and not d[key]:
-            del d[key]
-    return d
-
-
-@dataclass
-class CVSS_V3(DataClassDictMixin):
+@dataclass(slots=True)
+class CVSS_V3:
+    # normal CSAF is snake_case, but embeds camelCase CVSS objects (read and written by alias)
     # required per CVSS v3.0/v3.1 schema
-    base_score: float = field(metadata=field_options(alias="baseScore"))
-    base_severity: str = field(metadata=field_options(alias="baseSeverity"))
-    vector_string: str = field(metadata=field_options(alias="vectorString"))
-    version: str = field(metadata=field_options(alias="version"))
+    base_score: Annotated[float, Field(alias="baseScore")]
+    base_severity: Annotated[str, Field(alias="baseSeverity")]
+    vector_string: Annotated[str, Field(alias="vectorString")]
+    version: Annotated[str, Field(alias="version")]
     # optional per spec (derivable from vector string)
-    attack_complexity: str | None = field(default=None, metadata=field_options(alias="attackComplexity"))
-    attack_vector: str | None = field(default=None, metadata=field_options(alias="attackVector"))
-    availability_impact: str | None = field(default=None, metadata=field_options(alias="availabilityImpact"))
-    confidentiality_impact: str | None = field(default=None, metadata=field_options(alias="confidentialityImpact"))
-    integrity_impact: str | None = field(default=None, metadata=field_options(alias="integrityImpact"))
-    privileges_required: str | None = field(default=None, metadata=field_options(alias="privilegesRequired"))
-    scope: str | None = field(default=None, metadata=field_options(alias="scope"))
-    user_interaction: str | None = field(default=None, metadata=field_options(alias="userInteraction"))
-
-    class Config(BaseConfig):
-        serialize_by_alias = True  # normal CSAF is snake_case, but embeds camelCase CVSS objects
-        omit_none = True
+    attack_complexity: Annotated[str | None, Field(alias="attackComplexity")] = None
+    attack_vector: Annotated[str | None, Field(alias="attackVector")] = None
+    availability_impact: Annotated[str | None, Field(alias="availabilityImpact")] = None
+    confidentiality_impact: Annotated[str | None, Field(alias="confidentialityImpact")] = None
+    integrity_impact: Annotated[str | None, Field(alias="integrityImpact")] = None
+    privileges_required: Annotated[str | None, Field(alias="privilegesRequired")] = None
+    scope: Annotated[str | None, Field(alias="scope")] = None
+    user_interaction: Annotated[str | None, Field(alias="userInteraction")] = None
 
 
-@dataclass
-class CVSS_V2(DataClassDictMixin):
+@dataclass(slots=True)
+class CVSS_V2:
+    # normal CSAF is snake_case, but embeds camelCase CVSS objects (read and written by alias)
     # required per CVSS v2.0 schema
-    base_score: float = field(metadata=field_options(alias="baseScore"))
-    vector_string: str = field(metadata=field_options(alias="vectorString"))
-    version: str = field(metadata=field_options(alias="version"))
+    base_score: Annotated[float, Field(alias="baseScore")]
+    vector_string: Annotated[str, Field(alias="vectorString")]
+    version: Annotated[str, Field(alias="version")]
     # optional per spec (derivable from vector string)
-    access_complexity: str | None = field(default=None, metadata=field_options(alias="accessComplexity"))
-    access_vector: str | None = field(default=None, metadata=field_options(alias="accessVector"))
-    authentication: str | None = field(default=None, metadata=field_options(alias="authentication"))
-    availability_impact: str | None = field(default=None, metadata=field_options(alias="availabilityImpact"))
-    confidentiality_impact: str | None = field(default=None, metadata=field_options(alias="confidentialityImpact"))
-    integrity_impact: str | None = field(default=None, metadata=field_options(alias="integrityImpact"))
-
-    class Config(BaseConfig):
-        serialize_by_alias = True  # normal CSAF is snake_case, but embeds camelCase CVSS objects
-        omit_none = True
+    access_complexity: Annotated[str | None, Field(alias="accessComplexity")] = None
+    access_vector: Annotated[str | None, Field(alias="accessVector")] = None
+    authentication: Annotated[str | None, Field(alias="authentication")] = None
+    availability_impact: Annotated[str | None, Field(alias="availabilityImpact")] = None
+    confidentiality_impact: Annotated[str | None, Field(alias="confidentialityImpact")] = None
+    integrity_impact: Annotated[str | None, Field(alias="integrityImpact")] = None
 
 
-@dataclass
-class Reference(OmitNoneModel):
+@dataclass(slots=True)
+class Reference:
     category: str
     summary: str
     url: str
 
 
-@dataclass
-class Note(OmitNoneModel):
+@dataclass(slots=True)
+class Note:
     category: str
     text: str
     title: str
 
 
-@dataclass
-class ProductStatus(OmitNoneModel):
+@dataclass(slots=True)
+class ProductStatus:
     # all 8 properties defined by the CSAF 2.0 spec (section 3.2.3.9); RHEL's CSAF only
     # ever populates fixed/known_affected/known_not_affected/under_investigation, but
     # other publishers (e.g. SUSE) use the full set.
@@ -95,50 +68,34 @@ class ProductStatus(OmitNoneModel):
     recommended: list[str] = field(default_factory=list)
     under_investigation: list[str] = field(default_factory=list)
 
-    def __post_serialize__(self, d: dict[str, Any]) -> dict[str, Any]:
-        return _omit_empty(
-            d,
-            "first_affected",
-            "first_fixed",
-            "fixed",
-            "known_affected",
-            "known_not_affected",
-            "last_affected",
-            "recommended",
-            "under_investigation",
-        )
 
-
-@dataclass
-class Threat(OmitNoneModel):
+@dataclass(slots=True)
+class Threat:
     category: str
     details: str
     product_ids: list[str] = field(default_factory=list)
 
-    def __post_serialize__(self, d: dict[str, Any]) -> dict[str, Any]:
-        return _omit_empty(d, "product_ids")
 
-
-@dataclass
-class CWE(OmitNoneModel):
+@dataclass(slots=True)
+class CWE:
     id: str
     name: str
 
 
-@dataclass
-class Flag(OmitNoneModel):
+@dataclass(slots=True)
+class Flag:
     label: str
     product_ids: list[str]
 
 
-@dataclass
-class VulnID(OmitNoneModel):
+@dataclass(slots=True)
+class VulnID:
     system_name: str
     text: str
 
 
-@dataclass
-class Remediation(OmitNoneModel):
+@dataclass(slots=True)
+class Remediation:
     category: str
     details: str
     product_ids: list[str]
@@ -146,15 +103,15 @@ class Remediation(OmitNoneModel):
     url: str | None = None
 
 
-@dataclass
-class Score(OmitNoneModel):
+@dataclass(slots=True)
+class Score:
     products: list[str]
     cvss_v3: CVSS_V3 | None = None
     cvss_v2: CVSS_V2 | None = None
 
 
-@dataclass
-class Vulnerability(OmitNoneModel):
+@dataclass(slots=True)
+class Vulnerability:
     title: str
     cve: str
     cwe: CWE | None = None
@@ -169,50 +126,40 @@ class Vulnerability(OmitNoneModel):
     scores: list[Score] = field(default_factory=list)
     threats: list[Threat] = field(default_factory=list)
 
-    def __post_serialize__(self, d: dict[str, Any]) -> dict[str, Any]:
-        return _omit_empty(d, "flags", "ids", "notes", "remediations", "scores", "threats")
 
-
-@dataclass
-class FullProductName(OmitNoneModel):
+@dataclass(slots=True)
+class FullProductName:
     name: str
     product_id: str
 
 
-@dataclass
-class Relationship(OmitNoneModel):
+@dataclass(slots=True)
+class Relationship:
     category: str
     full_product_name: FullProductName
     product_reference: str
     relates_to_product_reference: str
 
 
-@dataclass
-class ProductIdentificationHelper(OmitNoneModel):
+@dataclass(slots=True)
+class ProductIdentificationHelper:
     cpe: str | None = None
     purl: str | None = None
 
 
-@dataclass
-class Product(OmitNoneModel):
+@dataclass(slots=True)
+class Product:
     name: str
     product_id: str
     product_identification_helper: ProductIdentificationHelper | None = None
 
 
-@dataclass
-class Branch(OmitNoneModel):
+@dataclass(slots=True)
+class Branch:
     category: str
     name: str
     branches: list["Branch"] = field(default_factory=list)
     product: Product | None = None
-
-    def __post_serialize__(self, d: dict[str, Any]) -> dict[str, Any]:
-        # spec section 3.2.2.1: a branch has exactly 3 properties -- category, name,
-        # and EITHER branches OR product, never both/neither. A leaf branch (the
-        # common case: no children, just `product`) must omit `branches` entirely
-        # rather than serialize an empty array, or `maxProperties: 3` rejects it.
-        return _omit_empty(d, "branches")
 
     def purl(self) -> str | None:
         if self.product and self.product.product_identification_helper:
@@ -245,22 +192,15 @@ class Branch(OmitNoneModel):
                 yield b
 
 
-@dataclass
-class ProductTree(OmitNoneModel):
+@dataclass(slots=True)
+class ProductTree:
     relationships: list[Relationship] = field(default_factory=list)
     branches: list[Branch] = field(default_factory=list)
-    product_id_to_parent: dict[str, str] = field(
-        init=False,
-        metadata={"serialize": "omit"},  # field is a cache for runtime efficiency, but not part of spec
-    )
-    product_id_to_purl: dict[str, str] = field(
-        init=False,
-        metadata={"serialize": "omit"},  # field is a cache for runtime efficiency, but not part of spec
-    )
-    product_id_to_cpe: dict[str, str] = field(
-        init=False,
-        metadata={"serialize": "omit"},  # field is a cache for runtime efficiency, but not part of spec
-    )
+    # caches for runtime efficiency, not part of spec. init=False keeps them out of pydantic's
+    # validation and dumps; pydantic still calls __post_init__ after validation to fill them.
+    product_id_to_parent: dict[str, str] = field(init=False)
+    product_id_to_purl: dict[str, str] = field(init=False)
+    product_id_to_cpe: dict[str, str] = field(init=False)
 
     def __post_init__(self) -> None:
         self.product_id_to_parent = {}
@@ -280,9 +220,6 @@ class ProductTree(OmitNoneModel):
             if cpe:
                 self.product_id_to_cpe[pid] = cpe
 
-    def __post_serialize__(self, d: dict[str, Any]) -> dict[str, Any]:
-        return _omit_empty(d, "relationships", "branches")
-
     def product_branches(self) -> IterGenerator[Branch]:
         for b in self.branches:
             yield from b.product_branches()
@@ -297,26 +234,26 @@ class ProductTree(OmitNoneModel):
         return self.product_id_to_cpe.get(product_id)
 
 
-@dataclass
-class AggregateSeverity(OmitNoneModel):
+@dataclass(slots=True)
+class AggregateSeverity:
     namespace: str
     text: str
 
 
-@dataclass
-class TLP(OmitNoneModel):
+@dataclass(slots=True)
+class TLP:
     label: str
     url: str
 
 
-@dataclass
-class Distribution(OmitNoneModel):
+@dataclass(slots=True)
+class Distribution:
     text: str
     tlp: TLP
 
 
-@dataclass
-class Publisher(OmitNoneModel):
+@dataclass(slots=True)
+class Publisher:
     # spec section 3.2.1.8: only category/name/namespace are mandatory --
     # contact_details and issuing_authority are both optional (SUSE's docs omit
     # issuing_authority entirely).
@@ -327,27 +264,27 @@ class Publisher(OmitNoneModel):
     issuing_authority: str | None = None
 
 
-@dataclass
-class GeneratorEngine(OmitNoneModel):
+@dataclass(slots=True)
+class GeneratorEngine:
     name: str
     version: str
 
 
-@dataclass
-class Generator(OmitNoneModel):
+@dataclass(slots=True)
+class Generator:
     date: str
     engine: GeneratorEngine
 
 
-@dataclass
-class RevisionEntry(OmitNoneModel):
+@dataclass(slots=True)
+class RevisionEntry:
     date: str
     number: str  # yes, really
     summary: str
 
 
-@dataclass
-class Tracking(OmitNoneModel):
+@dataclass(slots=True)
+class Tracking:
     current_release_date: str
     generator: Generator
     id: str
@@ -357,8 +294,8 @@ class Tracking(OmitNoneModel):
     version: str
 
 
-@dataclass
-class Document(OmitNoneModel):
+@dataclass(slots=True)
+class Document:
     category: str
     csaf_version: str
     publisher: Publisher
@@ -370,12 +307,9 @@ class Document(OmitNoneModel):
     notes: list[Note] = field(default_factory=list)
     references: list[Reference] = field(default_factory=list)
 
-    def __post_serialize__(self, d: dict[str, Any]) -> dict[str, Any]:
-        return _omit_empty(d, "notes", "references")
 
-
-@dataclass
-class CSAFDoc(OmitNoneModel):
+@dataclass(slots=True)
+class CSAFDoc:
     document: Document
     # spec section 3.2: only `document` is mandatory -- `product_tree` and
     # `vulnerabilities` are both optional. A publisher can validly emit a
@@ -384,10 +318,27 @@ class CSAFDoc(OmitNoneModel):
     product_tree: ProductTree | None = None
     vulnerabilities: list[Vulnerability] = field(default_factory=list)
 
-    def __post_serialize__(self, d: dict[str, Any]) -> dict[str, Any]:
-        return _omit_empty(d, "vulnerabilities")
+    # pydantic applies this to every nested dataclass that has no config of its own (all of them):
+    # reject NaN/Infinity in the CVSS scores like orjson did, and keep mashumaro's leniency of
+    # accepting a JSON number in a str field (e.g. CVSS `"version": 3.1`).
+    __pydantic_config__ = ConfigDict(allow_inf_nan=False, coerce_numbers_to_str=True)
+
+    @classmethod
+    def from_json(cls, data: bytes | str) -> "CSAFDoc":
+        return _CSAF_ADAPTER.validate_json(data)
+
+    def to_dict(self) -> dict[str, Any]:
+        # every list-typed CSAF property is optional-when-empty per spec (arrays are `minItems: 1`
+        # where present, and a leaf Branch must not carry `branches`, spec section 3.2.2.1), and
+        # optional scalars are omitted rather than null. Every defaulted field here defaults to
+        # None or [] (test_csaf_types pins this), so exclude_defaults + exclude_none drop exactly
+        # those keys. `Vulnerability.references` defaults to None, so an explicit [] is kept.
+        return _CSAF_ADAPTER.dump_python(self, by_alias=True, exclude_none=True, exclude_defaults=True)
+
+
+_CSAF_ADAPTER: TypeAdapter[CSAFDoc] = TypeAdapter(CSAFDoc)
 
 
 def from_path(path: str) -> CSAFDoc:
     with open(path, "rb") as fh:
-        return CSAFDoc.from_dict(jsonio.loads(fh.read()))
+        return _CSAF_ADAPTER.validate_json(fh.read())
