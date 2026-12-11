@@ -26,6 +26,7 @@ ORJSON_REJECTED = [
     pytest.param(b'"\\ud800"', id="escaped lone surrogate"),
     pytest.param('"\ud800"', id="lone surrogate in str"),
     pytest.param(b"[" * 1025 + b"]" * 1025, id="depth over orjson's 1024"),
+    pytest.param(b"[" * 250 + b"]" * 250, id="depth 250"),
     pytest.param(b"[1,]", id="trailing comma"),
 ]
 

@@ -75,3 +75,17 @@ def test_non_finite_number_in_str_field_rejected(version):
     # coerce_numbers_to_str would read these as "NaN" / "inf"; jsonio rejects them at parse time like orjson did
     with pytest.raises(ValueError):
         CSAFDoc.from_json(DOC.replace(b"SCORE", b"7").replace(b'"version": 3.1', b'"version": ' + version))
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        pytest.param(b'"csaf_version": "2.0", "title": "t"', b'"csaf_version": "2.0", "title": null', id="null in required str"),
+        pytest.param(b'"fixed": ["p-1"]', b'"fixed": "p-1"', id="str in list[str]"),
+    ],
+)
+def test_type_mismatch_rejected(old, new):
+    doc = DOC.replace(b"SCORE", b"7")
+    assert old in doc
+    with pytest.raises(ValueError):
+        CSAFDoc.from_json(doc.replace(old, new))

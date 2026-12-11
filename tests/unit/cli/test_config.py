@@ -317,6 +317,13 @@ def test_invalid_bool_env_value_errors(monkeypatch):
     assert "nope" not in str(err.value)
 
 
+def test_float_for_int_yaml_value_errors(tmp_path):
+    path = _write(tmp_path, "providers:\n  nvd:\n    request_timeout: 1.5\n")
+
+    with pytest.raises(ValidationError, match="providers.nvd.request_timeout"):
+        config.load(path=path)
+
+
 def test_no_path_ignores_local_yaml(tmp_path, monkeypatch):
     # only load() reads yaml, a bare Application() must not pick up a stray .vunnel.yaml from cwd
     (tmp_path / ".vunnel.yaml").write_text("root: /from/yaml\n")
