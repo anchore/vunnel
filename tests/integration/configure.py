@@ -14,11 +14,9 @@ from dataclasses import dataclass, field
 from typing import Any
 
 import click
-import mergedeep
 import oras.client
 import yaml
-from mashumaro.config import BaseConfig
-from mashumaro.mixins.dict import DataClassDictMixin
+from pydantic import ConfigDict, TypeAdapter
 
 from vunnel import providers as vunnel_providers
 
@@ -33,7 +31,7 @@ GATE_CANDIDATE_DB = "../build/vulnerability.db"
 
 
 @dataclass
-class ConfigurationState(DataClassDictMixin):
+class ConfigurationState:
     uncached_providers: list[str] = field(default_factory=list)
     cached_providers: list[str] = field(default_factory=list)
 
@@ -46,10 +44,9 @@ class Yardstick:
 
 
 @dataclass
-class Validation(DataClassDictMixin):
-    class Config(BaseConfig):
-        # a removed knob (e.g. max_unlabeled_percent) should fail loudly, not be ignored
-        forbid_extra_keys = True
+class Validation:
+    # a removed knob (e.g. max_unlabeled_percent) should fail loudly, not be ignored
+    __pydantic_config__ = ConfigDict(extra="forbid")
 
     max_f1_regression: float = 0.0
     max_new_false_negatives: int = 0
@@ -75,7 +72,7 @@ class Test:
 
 
 @dataclass
-class Config(DataClassDictMixin):
+class Config:
     yardstick: Yardstick = field(default_factory=Yardstick)
     tests: list[Test] = field(default_factory=list)
 
@@ -87,22 +84,11 @@ class Config(DataClassDictMixin):
         try:
             with open(path, encoding="utf-8") as f:
                 app_object = yaml.safe_load(f.read()) or {}
-                # we need a full default application config first then merge the loaded config on top.
-                # Why? cls.from_dict() will create instances from the dataclass default
-                # and NOT the field definition from the container. So it is possible to specify a
-                # single field in the config and all other fields would be set to the default value
-                # based on the dataclass definition and not any field(default_factory=...) hints
-                # from the containing class.
-                instance = cls().to_dict()
-
-                mergedeep.merge(instance, app_object)
-                cfg = cls.from_dict(instance)
-                if cfg is None:
-                    raise FileNotFoundError("parsed empty config")
         except FileNotFoundError:
-            cfg = cls()
+            return cls()
 
-        return cfg
+        # every container default here equals its class default, so no merge onto a default tree is needed
+        return TypeAdapter(cls).validate_python(app_object)
 
     def gate(self, test: Test) -> dict[str, Any]:
         """the yardstick gate file for one provider's test, as a dict ready to dump to YAML"""
@@ -284,7 +270,7 @@ def write_config_state(cached_providers: list[str], uncached_providers: list[str
     logging.info(f"writing configuration state to {path!r}")
 
     with open(path, "w") as f:
-        f.write(yaml.dump(ConfigurationState(cached_providers=cached_providers, uncached_providers=uncached_providers).to_dict()))
+        f.write(yaml.dump(dataclasses.asdict(ConfigurationState(cached_providers=cached_providers, uncached_providers=uncached_providers))))
 
 
 def read_config_state(path: str = ".state.yaml"):
@@ -292,7 +278,7 @@ def read_config_state(path: str = ".state.yaml"):
 
     try:
         with open(path) as f:
-            return ConfigurationState.from_dict(yaml.safe_load(f.read()))
+            return TypeAdapter(ConfigurationState).validate_python(yaml.safe_load(f.read()))
     except FileNotFoundError:
         return ConfigurationState()
 
