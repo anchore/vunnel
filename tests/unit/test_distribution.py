@@ -1,3 +1,4 @@
+import dataclasses
 import json
 
 import pytest
@@ -145,5 +146,5 @@ class TestListingDocument:
         assert latest_entry is None
 
     def test_schema(self, built_document, validate_json_schema):
-        content = json.dumps(built_document.to_dict())
+        content = json.dumps(dataclasses.asdict(built_document))
         validate_json_schema(content)

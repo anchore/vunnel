@@ -236,7 +236,7 @@ class Provider(abc.ABC):
         resp = http.get(url, logger=self.logger)
         resp.raise_for_status()
 
-        return distribution.ListingDocument.from_dict(resp.json())
+        return distribution.LISTING_DOCUMENT_ADAPTER.validate_python(resp.json())
 
     def _has_newer_archive(self, latest_entry: distribution.ListingEntry) -> bool:
         if not os.path.exists(self.workspace.metadata_path):

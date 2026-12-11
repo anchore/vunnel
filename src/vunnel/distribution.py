@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from urllib.parse import urlparse
 
 import iso8601
-from mashumaro.mixins.dict import DataClassDictMixin
+from pydantic import TypeAdapter
 
 from vunnel import schema as schema_def
 
@@ -14,7 +14,7 @@ DB_SUFFIXES = {".tar.gz", ".tar.zst"}
 
 
 @dataclass
-class ListingEntry(DataClassDictMixin):
+class ListingEntry:
     # the date this archive was built relative to the data enclosed in the archive
     built: str
 
@@ -47,7 +47,7 @@ class ListingEntry(DataClassDictMixin):
 
 
 @dataclass
-class ListingDocument(DataClassDictMixin):
+class ListingDocument:
     # mapping of provider versions to a list of ListingEntry objects denoting archives available for download
     available: dict[int, list[ListingEntry]]
 
@@ -81,6 +81,10 @@ class ListingDocument(DataClassDictMixin):
             key=lambda x: iso8601.parse_date(x.built),
             reverse=True,
         )
+
+
+# validates remote listing json (e.g. "1" version keys become ints, unknown keys are ignored)
+LISTING_DOCUMENT_ADAPTER = TypeAdapter(ListingDocument)
 
 
 def _has_suffix(el: str, suffixes: set[str] | None) -> bool:

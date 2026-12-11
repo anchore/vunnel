@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import dataclasses
 import os
 import datetime
 import tarfile
@@ -474,7 +475,7 @@ def listing_tar_entry(
     # write out the listing document
     listing_path = os.path.join(dest, "listing.json")
     with open(listing_path, "w") as f:
-        json.dump(listing_doc.to_dict(), f)
+        json.dump(dataclasses.asdict(listing_doc), f)
 
     return tarfile_path, listing_url, listing_entry, listing_path
 
