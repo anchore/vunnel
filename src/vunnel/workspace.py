@@ -15,7 +15,7 @@ from pydantic import TypeAdapter
 
 from vunnel import schema as schema_def
 from vunnel import utils
-from vunnel.utils import hasher
+from vunnel.utils import hasher, jsonio
 
 if TYPE_CHECKING:
     from collections.abc import Generator
@@ -64,7 +64,7 @@ class State:
     def read(root: str) -> State:
         metadata_path = os.path.join(root, METADATA_FILENAME)
         with open(metadata_path, "rb") as f:
-            return _STATE_ADAPTER.validate_json(f.read())
+            return jsonio.validate_json(_STATE_ADAPTER, f.read())
 
     def write(self, root: str, results: str, update_listing: bool = True) -> str:
         metadata_path = os.path.join(root, METADATA_FILENAME)

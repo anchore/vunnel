@@ -68,3 +68,10 @@ def test_round_trip():
 def test_nan_rejected():
     with pytest.raises(ValueError):
         CSAFDoc.from_json(DOC.replace(b"SCORE", b"NaN"))
+
+
+@pytest.mark.parametrize("version", [b"NaN", b"1e400"])
+def test_non_finite_number_in_str_field_rejected(version):
+    # coerce_numbers_to_str would read these as "NaN" / "inf"; jsonio rejects them at parse time like orjson did
+    with pytest.raises(ValueError):
+        CSAFDoc.from_json(DOC.replace(b"SCORE", b"7").replace(b'"version": 3.1', b'"version": ' + version))

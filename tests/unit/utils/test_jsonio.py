@@ -1,15 +1,53 @@
 import dataclasses
+from typing import Any
 
 import pytest
+from pydantic import TypeAdapter
 
 from vunnel import result
 from vunnel.utils import jsonio
 
+_ANY = TypeAdapter(Any)
 
-@pytest.mark.parametrize("doc", [b"NaN", b"[Infinity]", b'{"a": -Infinity}', "[NaN]", b"\xff", b"[1,]"])
-def test_loads_rejects(doc):
+# every input orjson rejected; loads and validate_json must both raise ValueError on each
+ORJSON_REJECTED = [
+    pytest.param(b"NaN", id="nan literal"),
+    pytest.param(b"[Infinity]", id="infinity literal"),
+    pytest.param(b'{"a": -Infinity}', id="negative infinity literal"),
+    pytest.param("[NaN]", id="nan literal in str"),
+    pytest.param(b'{"version": NaN}', id="nan where a str is expected"),
+    pytest.param(b"1e400", id="overflow"),
+    pytest.param(b"[1, -1e999]", id="negative overflow"),
+    pytest.param(b'{"a": {"b": [1E+400]}}', id="nested overflow"),
+    pytest.param(b"1" + b"0" * 400 + b".0", id="overflow without exponent"),
+    pytest.param(b"\xff", id="invalid utf-8"),
+    pytest.param(b'"\xed\xa0\x80"', id="lone surrogate in bytes"),
+    pytest.param(b'"\\ud800"', id="escaped lone surrogate"),
+    pytest.param('"\ud800"', id="lone surrogate in str"),
+    pytest.param(b"[" * 1025 + b"]" * 1025, id="depth over orjson's 1024"),
+    pytest.param(b"[1,]", id="trailing comma"),
+]
+
+
+@pytest.mark.parametrize("doc", ORJSON_REJECTED)
+@pytest.mark.parametrize("parse", [jsonio.loads, lambda d: jsonio.validate_json(_ANY, d)], ids=["loads", "validate_json"])
+def test_rejects_what_orjson_rejected(parse, doc):
     with pytest.raises(ValueError):
-        jsonio.loads(doc)
+        parse(doc)
+
+
+@pytest.mark.parametrize(
+    ("doc", "expected"),
+    [
+        (b'["NaN", "Infinity", "1e400"]', ["NaN", "Infinity", "1e400"]),
+        (b'{"d": "sha256:3e123", "k": "a:1e400"}', {"d": "sha256:3e123", "k": "a:1e400"}),
+        (b"[1e308, 1e-400]", [1e308, 0.0]),
+        (b"1" + b"0" * 400, 10**400),
+    ],
+)
+@pytest.mark.parametrize("parse", [jsonio.loads, lambda d: jsonio.validate_json(_ANY, d)], ids=["loads", "validate_json"])
+def test_accepts_lookalikes(parse, doc, expected):
+    assert parse(doc) == expected
 
 
 def test_loads_str_and_bytes():

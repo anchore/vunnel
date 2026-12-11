@@ -4,6 +4,8 @@ from typing import Annotated, Any
 
 from pydantic import ConfigDict, Field, TypeAdapter
 
+from vunnel.utils import jsonio
+
 
 @dataclass(slots=True)
 class CVSS_V3:
@@ -320,12 +322,15 @@ class CSAFDoc:
 
     # pydantic applies this to every nested dataclass that has no config of its own (all of them):
     # reject NaN/Infinity in the CVSS scores like orjson did, and keep mashumaro's leniency of
-    # accepting a JSON number in a str field (e.g. CVSS `"version": 3.1`).
+    # accepting a JSON number in a str field (e.g. CVSS `"version": 3.1`). The config only takes
+    # effect through _CSAF_ADAPTER, so parse with from_json and dump with to_dict only (jsonio.dumps
+    # on a CSAFDoc would write the ProductTree caches and snake_case CVSS keys).
     __pydantic_config__ = ConfigDict(allow_inf_nan=False, coerce_numbers_to_str=True)
 
     @classmethod
     def from_json(cls, data: bytes | str) -> "CSAFDoc":
-        return _CSAF_ADAPTER.validate_json(data)
+        # jsonio also rejects NaN/Infinity/1e400 outside float fields, which the config above does not
+        return jsonio.validate_json(_CSAF_ADAPTER, data)
 
     def to_dict(self) -> dict[str, Any]:
         # every list-typed CSAF property is optional-when-empty per spec (arrays are `minItems: 1`
