@@ -321,8 +321,9 @@ class CSAFDoc:
     vulnerabilities: list[Vulnerability] = field(default_factory=list)
 
     # pydantic applies this to every nested dataclass that has no config of its own (all of them):
-    # reject NaN/Infinity in the CVSS scores like orjson did, and keep mashumaro's leniency of
-    # accepting a JSON number in a str field (e.g. CVSS `"version": 3.1`). The config only takes
+    # reject NaN/Infinity in the CVSS scores like orjson did, and accept a JSON number in a str field
+    # (e.g. CVSS `"version": 3.1`) like mashumaro did. Pydantic formats the number, not str(float) as
+    # mashumaro did, so `3.0` becomes "3" rather than "3.0". The config only takes
     # effect through _CSAF_ADAPTER, so parse with from_json. Dump with to_dict only: jsonio.dumps
     # (pydantic_core.to_json) ignores Field aliases, so CVSS keys come out snake_case, and it
     # includes the init=False ProductTree caches.

@@ -50,6 +50,9 @@ def test_round_trip():
     assert score is not None
     # numbers in str fields are coerced (mashumaro did the same)
     assert (score.base_score, score.version) == (7.0, "3.1")
+    # ...but formatted by pydantic, not str(float) like mashumaro: 3.0 becomes "3"
+    doc_30 = CSAFDoc.from_json(DOC.replace(b"SCORE", b"7").replace(b'"version": 3.1', b'"version": 3.0'))
+    assert doc_30.vulnerabilities[0].scores[0].cvss_v3.version == "3"
 
     d = doc.to_dict()
     # empty lists and None are omitted, except references which defaults to None
