@@ -30,3 +30,7 @@ def main():
                     pretty_print_json_file(file_path)
 
     print("JSON formatting complete.")
+
+
+if __name__ == "__main__":
+    main()
