@@ -3,10 +3,8 @@ import os
 from collections.abc import Generator
 from pathlib import Path
 
-import orjson
-
 from vunnel.tool import fixdate
-from vunnel.utils import http_wrapper
+from vunnel.utils import http_wrapper, jsonio
 
 
 class Client:
@@ -47,7 +45,7 @@ class Client:
                 write_path = os.path.join(self.download_path, f"{adv_id}.json")
 
                 with open(write_path, "wb") as f:
-                    f.write(orjson.dumps(advisory))
+                    f.write(jsonio.dumps(advisory))
 
     def get(self) -> Generator[Path]:
         os.makedirs(self.download_path, exist_ok=True)

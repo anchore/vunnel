@@ -6,11 +6,9 @@ import os
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlparse
 
-import orjson
-
 from vunnel.tool import fixdate
 from vunnel.utils import http_wrapper as http
-from vunnel.utils import vulnerability
+from vunnel.utils import jsonio, vulnerability
 
 if TYPE_CHECKING:
     from collections.abc import Generator
@@ -81,8 +79,8 @@ class Parser:
         """
         # parse and transform the json
         try:
-            with open(f"{self.secdb_dir_path}/{self._db_filename}") as fh:
-                dbtype_data_dict = orjson.loads(fh.read())
+            with open(f"{self.secdb_dir_path}/{self._db_filename}", "rb") as fh:
+                dbtype_data_dict = jsonio.loads(fh.read())
 
                 yield self._release_, dbtype_data_dict
         except Exception:

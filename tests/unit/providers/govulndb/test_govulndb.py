@@ -5,7 +5,6 @@ import shutil
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
-import orjson
 import pytest
 import requests
 from vunnel import result, schema
@@ -292,7 +291,7 @@ def test_a_record_that_isnt_json_fails_the_run_as_itself(
     with open(os.path.join(parser.extract_dir, "ID", "GO-9999-0001.json"), "w") as f:
         f.write("not json")
 
-    with caplog.at_level(logging.ERROR), pytest.raises(orjson.JSONDecodeError):
+    with caplog.at_level(logging.ERROR), pytest.raises(ValueError):
         list(parser.get())
 
     assert "release-date resolve failed" not in caplog.text

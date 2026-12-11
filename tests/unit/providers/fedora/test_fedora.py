@@ -3,7 +3,7 @@ from __future__ import annotations
 import datetime
 import os
 
-import orjson
+from vunnel.utils import jsonio
 from unittest import mock
 import pytest
 
@@ -201,7 +201,7 @@ class TestCrossUpdateMerging:
         alias = update["alias"]
         filepath = os.path.join(parser.workspace.input_path, f"{alias}.json")
         with open(filepath, "wb") as f:
-            f.write(orjson.dumps(update))
+            f.write(jsonio.dumps(update))
 
     def test_same_cve_different_packages_merged(self, parser):
         """CVE-2004-2779 fixed in mingw-libid3tag by one update and libid3tag by another.
@@ -370,7 +370,7 @@ class TestIncremental:
         alias = update["alias"]
         filepath = os.path.join(parser.workspace.input_path, f"{alias}.json")
         with open(filepath, "wb") as f:
-            f.write(orjson.dumps(update))
+            f.write(jsonio.dumps(update))
         return filepath
 
     def _make_update(self, alias="FEDORA-2025-aaa", cve="CVE-2025-0001", severity="medium", version="40", pkg_name="foo", pkg_version="1.0-1.fc40"):

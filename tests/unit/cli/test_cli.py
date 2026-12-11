@@ -112,12 +112,12 @@ def test_run(mocker, monkeypatch) -> None:
                     existing_input=provider.InputStatePolicy.KEEP,
                     existing_results=provider.InputStatePolicy.KEEP,
                     result_store=result.StoreStrategy.SQLITE,
+                    skip_newer_archive_check=False,
                     import_results_host="",
                     import_results_path="providers/{provider_name}/listing.json",
                     import_results_enabled=False,
                 ),
                 request_timeout=125,
-                api_key="secret",
             ),
         ),
     ]
@@ -486,7 +486,45 @@ providers:
       skip_download: false
       skip_newer_archive_check: false
       user_agent: null
-    token: secret
+    token: env:GITHUB_TOKEN
+  govulndb:
+    request_timeout: 125
+    runtime:
+      existing_input: keep
+      existing_results: delete-before-write
+      import_results_enabled: false
+      import_results_host: ''
+      import_results_path: providers/{provider_name}/listing.json
+      on_error:
+        action: fail
+        input: keep
+        results: keep
+        retry_count: 3
+        retry_delay: 5
+      result_store: sqlite
+      skip_download: false
+      skip_newer_archive_check: false
+      user_agent: null
+    url: https://vuln.go.dev/vulndb.zip
+  hummingbird:
+    parallelism: 16
+    request_timeout: 125
+    runtime:
+      existing_input: keep
+      existing_results: delete-before-write
+      import_results_enabled: false
+      import_results_host: ''
+      import_results_path: providers/{provider_name}/listing.json
+      on_error:
+        action: fail
+        input: keep
+        results: keep
+        retry_count: 3
+        retry_delay: 5
+      result_store: sqlite
+      skip_download: false
+      skip_newer_archive_check: false
+      user_agent: null
   kev:
     request_timeout: 125
     runtime:
@@ -547,7 +585,7 @@ providers:
       skip_newer_archive_check: false
       user_agent: null
   nvd:
-    api_key: secret
+    api_key: env:NVD_API_KEY
     overrides_enabled: false
     overrides_url: https://github.com/anchore/nvd-data-overrides/archive/refs/heads/main.tar.gz
     request_retry_count: 10
@@ -586,6 +624,31 @@ providers:
       skip_download: false
       skip_newer_archive_check: false
       user_agent: null
+  photon:
+    allow_versions:
+      - '1.0'
+      - '2.0'
+      - '3.0'
+      - '4.0'
+      - '5.0'
+    request_timeout: 125
+    runtime:
+      existing_input: keep
+      existing_results: delete-before-write
+      import_results_enabled: false
+      import_results_host: ''
+      import_results_path: providers/{provider_name}/listing.json
+      on_error:
+        action: fail
+        input: keep
+        results: keep
+        retry_count: 3
+        retry_delay: 5
+      result_store: sqlite
+      skip_download: false
+      skip_newer_archive_check: false
+      user_agent: null
+    wiki_url: https://github.com/vmware/photon.wiki.git
   rapidfort:
     archive_url: https://github.com/rapidfort/security-advisories/archive/refs/heads/main.zip
     request_timeout: 125

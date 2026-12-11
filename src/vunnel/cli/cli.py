@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import dataclasses
-import enum
 import json
 import logging
 import sys
@@ -99,51 +97,8 @@ def show_config(cfg: config.Application) -> None:
         def increase_indent(self, flow: bool = False, indentless: bool = False) -> None:
             return super().increase_indent(flow, False)
 
-    def enum_asdict_factory(data: list[tuple[str, Any]]) -> dict[Any, Any]:
-        # prevents showing oddities such as
-        #
-        #   wolfi:
-        #       request_timeout: 125
-        #       runtime:
-        #       existing_input: !!python/object/apply:vunnel.provider.InputStatePolicy
-        #           - keep
-        #       existing_results: !!python/object/apply:vunnel.provider.ResultStatePolicy
-        #           - delete-before-write
-        #       on_error:
-        #           action: !!python/object/apply:vunnel.provider.OnErrorAction
-        #           - fail
-        #           input: !!python/object/apply:vunnel.provider.InputStatePolicy
-        #           - keep
-        #           results: !!python/object/apply:vunnel.provider.ResultStatePolicy
-        #           - keep
-        #           retry_count: 3
-        #           retry_delay: 5
-        #       result_store: !!python/object/apply:vunnel.result.StoreStrategy
-        #           - flat-file
-        #
-        # and instead preferring:
-        #
-        #   wolfi:
-        #       request_timeout: 125
-        #       runtime:
-        #       existing_input: keep
-        #       existing_results: delete-before-write
-        #       on_error:
-        #           action: fail
-        #           input: keep
-        #           results: keep
-        #           retry_count: 3
-        #           retry_delay: 5
-        #       result_store: flat-file
-
-        def convert_value(obj: Any) -> Any:
-            if isinstance(obj, enum.Enum):
-                return obj.value
-            return obj
-
-        return {k: convert_value(v) for k, v in data}
-
-    cfg_dict = dataclasses.asdict(cfg, dict_factory=enum_asdict_factory)
+    # mode="json" renders enums as their values and secrets as their "env:NAME" refs
+    cfg_dict = cfg.model_dump(mode="json")
     print(yaml.dump(cfg_dict, Dumper=IndentDumper, default_flow_style=False))
 
 
@@ -155,8 +110,8 @@ def run_provider(cfg: config.Application, provider_name: str, skip_download: boo
     logging.info(f"running {provider_name} provider in {cfg.root}")
     config = cfg.providers.get(provider_name)
     # technically config has type Any | None, so double check to appease mypy
-    # only override when explicitly passed; otherwise env var (e.g. VUNNEL_PROVIDERS_<X>_RUNTIME_SKIP_DOWNLOAD)
-    # applied via apply_env_overrides takes effect
+    # only override when explicitly passed; otherwise the env var (e.g. VUNNEL_PROVIDERS__<X>__RUNTIME__SKIP_DOWNLOAD)
+    # or yaml value takes effect
     if skip_download is not None and config and config.runtime and hasattr(config.runtime, "skip_download"):
         config.runtime.skip_download = skip_download
 

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-import datetime  # noqa: TC003
+import datetime
+import json
 import logging
 import os
 import shutil
@@ -9,19 +10,24 @@ from dataclasses import asdict, dataclass, field
 from importlib import metadata
 from typing import TYPE_CHECKING
 
-import orjson
 import xxhash
-from mashumaro.mixins.dict import DataClassDictMixin
+from pydantic import TypeAdapter
 
 from vunnel import schema as schema_def
 from vunnel import utils
-from vunnel.utils import hasher
+from vunnel.utils import hasher, jsonio
 
 if TYPE_CHECKING:
     from collections.abc import Generator
 
 METADATA_FILENAME = "metadata.json"
 CHECKSUM_LISTING_FILENAME = "checksums"
+
+
+def _isoformat(o: object) -> str:
+    if isinstance(o, datetime.datetime):
+        return o.isoformat()
+    raise TypeError(f"{type(o).__name__} is not JSON serializable")
 
 
 @dataclass
@@ -32,7 +38,7 @@ class File:
 
 
 @dataclass
-class State(DataClassDictMixin):
+class State:
     provider: str
     urls: list[str]
     store: str
@@ -57,8 +63,8 @@ class State(DataClassDictMixin):
     @staticmethod
     def read(root: str) -> State:
         metadata_path = os.path.join(root, METADATA_FILENAME)
-        with open(metadata_path, encoding="utf-8") as f:
-            return State.from_dict(orjson.loads(f.read()))
+        with open(metadata_path, "rb") as f:
+            return jsonio.validate_json(_STATE_ADAPTER, f.read())
 
     def write(self, root: str, results: str, update_listing: bool = True) -> str:
         metadata_path = os.path.join(root, METADATA_FILENAME)
@@ -80,8 +86,9 @@ class State(DataClassDictMixin):
                 path=os.path.basename(listing_path),  # may have been overridden, keep value
             )
 
+        # stdlib json keeps the datetime as isoformat ("+00:00" rather than pydantic_core's "Z") so the file is unchanged
         with open(metadata_path, "wb") as f:
-            f.write(orjson.dumps(asdict(self), option=orjson.OPT_INDENT_2))
+            f.write(json.dumps(asdict(self), indent=2, ensure_ascii=False, default=_isoformat).encode())  # noqa: TID251
 
         return metadata_path
 
@@ -113,6 +120,10 @@ class State(DataClassDictMixin):
                         count += 1
 
         return count
+
+
+# validation runs State.__post_init__; writes stay on stdlib json (see State.write)
+_STATE_ADAPTER = TypeAdapter(State)
 
 
 class Workspace:

@@ -21,11 +21,11 @@ class Config:
         ),
     )
     request_timeout: int = 125
-    # Override with VUNNEL_PROVIDERS_CHAINGUARD_SECDB_URL
+    # Override with VUNNEL_PROVIDERS__CHAINGUARD__SECDB_URL
     secdb_url: str = "https://packages.cgr.dev/chainguard/security.json"
-    # Override with VUNNEL_PROVIDERS_CHAINGUARD_OSV_URL
+    # Override with VUNNEL_PROVIDERS__CHAINGUARD__OSV_URL
     osv_url: str = "https://advisories.cgr.dev/chainguard/v3/osv/chainguard-osv.tar.gz"
-    # Override with VUNNEL_PROVIDERS_CHAINGUARD_USE_OSV
+    # Override with VUNNEL_PROVIDERS__CHAINGUARD__USE_OSV
     use_osv: bool = False
 
 

@@ -6,11 +6,9 @@ import os
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-import orjson
-
 from vunnel.tool import fixdate
 from vunnel.utils import http_wrapper as http
-from vunnel.utils import vulnerability
+from vunnel.utils import jsonio, vulnerability
 
 if TYPE_CHECKING:
     from collections.abc import Generator
@@ -134,7 +132,7 @@ class Parser:
         """
         # download the data
         self._download()
-        with open(f"{self.advisories_dir_path}/{self._advisories_filename}") as fh:
-            advisories_data_dict = orjson.loads(fh.read())
+        with open(f"{self.advisories_dir_path}/{self._advisories_filename}", "rb") as fh:
+            advisories_data_dict = jsonio.loads(fh.read())
 
         yield self._release_, self._normalize(self._release_, advisories_data_dict)

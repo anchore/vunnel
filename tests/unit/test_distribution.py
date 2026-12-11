@@ -1,3 +1,4 @@
+import dataclasses
 import json
 
 import pytest
@@ -144,6 +145,20 @@ class TestListingDocument:
         latest_entry = document.latest_entry(2)
         assert latest_entry is None
 
+    @pytest.mark.parametrize(
+        "mutate",
+        [
+            pytest.param(lambda d: d["available"]["1"][0].update(url=5), id="int url"),
+            pytest.param(lambda d: d.update(provider=None), id="null provider"),
+        ],
+    )
+    def test_from_json_rejects_wrong_types(self, document, mutate):
+        doc = json.loads(json.dumps(dataclasses.asdict(document)))
+        assert ListingDocument.from_json(json.dumps(doc).encode()) == document
+        mutate(doc)
+        with pytest.raises(ValueError):
+            ListingDocument.from_json(json.dumps(doc).encode())
+
     def test_schema(self, built_document, validate_json_schema):
-        content = json.dumps(built_document.to_dict())
+        content = json.dumps(dataclasses.asdict(built_document))
         validate_json_schema(content)

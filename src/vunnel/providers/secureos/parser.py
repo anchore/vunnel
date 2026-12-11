@@ -9,11 +9,9 @@ from functools import cmp_to_key
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlparse
 
-import orjson
-
 from vunnel.tool import fixdate
 from vunnel.utils import http_wrapper as http
-from vunnel.utils import vulnerability
+from vunnel.utils import jsonio, vulnerability
 
 if TYPE_CHECKING:
     from collections.abc import Generator
@@ -101,7 +99,7 @@ class Parser:
             r = http.get(self.url, self.logger, timeout=self.download_timeout, user_agent=self.user_agent)
             self.urls.append(self.url)
 
-            metadata = orjson.loads(r.content)
+            metadata = jsonio.loads(r.content)
             latest_url = metadata.get("latest_url")
             expected_sha256 = metadata.get("sha256")
 
@@ -154,7 +152,7 @@ class Parser:
             self.logger.debug(f"loading secdb data from: {db_file_path}")
 
             with open(db_file_path, "rb") as fh:
-                dbtype_data_dict = orjson.loads(fh.read())
+                dbtype_data_dict = jsonio.loads(fh.read())
                 yield self._release_, dbtype_data_dict
         except Exception:
             self.logger.exception(f"failed to load {self.namespace} sec db data")

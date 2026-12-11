@@ -5,9 +5,7 @@ import logging
 import os
 from typing import TYPE_CHECKING, Any
 
-from orjson import loads
-
-from vunnel.utils import archive
+from vunnel.utils import archive, jsonio
 from vunnel.utils import http_wrapper as http
 
 if TYPE_CHECKING:
@@ -79,8 +77,8 @@ class NVDOverrides:
         # TODO: implement in-memory index
         path = self.__filepaths_by_cve__.get(cve_id.upper())
         if path and os.path.exists(path):
-            with open(path) as f:
-                return loads(f.read())
+            with open(path, "rb") as f:
+                return jsonio.loads(f.read())
         return None
 
     def cves(self) -> list[str]:

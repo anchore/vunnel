@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Annotated
+
+from pydantic import BeforeValidator
 
 from vunnel import provider, result, schema
 from vunnel.utils import timer
@@ -22,7 +24,8 @@ class Config:
         ),
     )
     # there is historical data available organized by "YYYY-MM-DD", but we always default to "current" for the latest
-    dataset: str = "current"
+    # str() so an unquoted yaml date (dataset: 2025-03-04) is accepted
+    dataset: Annotated[str, BeforeValidator(str)] = "current"
     url_template: str = "https://epss.cyentia.com/epss_scores-{}.csv.gz"
     request_timeout: int = 125
 

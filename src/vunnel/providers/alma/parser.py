@@ -4,10 +4,8 @@ import logging
 import os
 from typing import TYPE_CHECKING, Any
 
-import orjson
-
 from vunnel.tool import fixdate
-from vunnel.utils import osv
+from vunnel.utils import jsonio, osv
 
 if TYPE_CHECKING:
     from collections.abc import Generator
@@ -82,8 +80,8 @@ class Parser:
             dirs.sort()
             for file in sorted(files):
                 full_path = os.path.join(root, file)
-                with open(full_path, encoding="utf-8") as f:
-                    yield orjson.loads(f.read())
+                with open(full_path, "rb") as f:
+                    yield jsonio.loads(f.read())
 
     def _add_missing_library_packages(self, vuln_entry: dict[str, Any]) -> None:
         """Add missing library packages to advisories that have known gaps.

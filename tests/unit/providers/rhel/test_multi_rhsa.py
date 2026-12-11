@@ -25,7 +25,7 @@ from __future__ import annotations
 from pathlib import Path
 from unittest.mock import Mock
 
-import orjson
+from vunnel.utils import jsonio
 import pytest
 
 from vunnel import workspace
@@ -117,7 +117,7 @@ class TestCVE2024_8088:
     def hydra_cve(self, fixture_dir):
         path = fixture_dir / "csaf" / "hydra" / "cve-2024-8088.json"
         with open(path, "rb") as f:
-            return orjson.loads(f.read())
+            return jsonio.loads(f.read())
 
     def _python39_fixed_in(self, results):
         rhel9 = [r for r in results if r.namespace == "rhel:9"]

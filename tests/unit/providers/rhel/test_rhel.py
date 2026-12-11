@@ -1171,11 +1171,11 @@ class TestExtendedSupportInference:
         CVE-2021-25220 Hydra API response - only shows extended support edition,
         not regular RHEL 6.
         """
-        import orjson
+        from vunnel.utils import jsonio
         from pathlib import Path
         fixture_path = Path(__file__).parent / "test-fixtures" / "csaf" / "hydra" / "cve-2021-25220.json"
         with open(fixture_path, "rb") as f:
-            return orjson.loads(f.read())
+            return jsonio.loads(f.read())
 
     @pytest.fixture
     def extended_support_csaf_doc(self):
