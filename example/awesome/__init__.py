@@ -52,7 +52,7 @@ class Provider(provider.Provider):
             download_timeout=self.config.request_timeout,
             logger=self.logger,
             # NOTE, CHANGE ME!: example of passing a config secret to the parser to download the vulnerability data
-            # token=self.config.token
+            # token=provider.resolve_env_ref(self.config.token)
         )
 
         # this provider requires the previous state from former runs
