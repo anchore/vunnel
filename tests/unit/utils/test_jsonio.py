@@ -43,13 +43,17 @@ def test_rejects_what_orjson_rejected(parse, doc):
         (b'["NaN", "Infinity", "1e400"]', ["NaN", "Infinity", "1e400"]),
         (b'{"d": "sha256:3e123", "k": "a:1e400"}', {"d": "sha256:3e123", "k": "a:1e400"}),
         (b"[1e308, 1e-400]", [1e308, 0.0]),
-        # not a lookalike: orjson rejected this 401-digit int, jsonio returns it exact (a known difference)
-        (b"1" + b"0" * 400, 10**400),
     ],
 )
 @pytest.mark.parametrize("parse", [jsonio.loads, lambda d: jsonio.validate_json(_ANY, d)], ids=["loads", "validate_json"])
 def test_accepts_lookalikes(parse, doc, expected):
     assert parse(doc) == expected
+
+
+@pytest.mark.parametrize("parse", [jsonio.loads, lambda d: jsonio.validate_json(_ANY, d)], ids=["loads", "validate_json"])
+def test_401_digit_int_is_exact(parse):
+    # a known difference: orjson rejected this int, jsonio returns it exact
+    assert parse(b"1" + b"0" * 400) == 10**400
 
 
 def test_loads_str_and_bytes():
