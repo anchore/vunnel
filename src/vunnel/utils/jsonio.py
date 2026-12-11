@@ -14,8 +14,10 @@ if TYPE_CHECKING:
 
 # a number token that could read as inf or NaN: a NaN/Infinity literal, an exponent of 3+ digits, or 200+ integer
 # digits (with a 2-digit exponent a double needs 210+ to overflow). A token only follows the start, ":", "," or "[",
-# so this never misses one. A match inside a string only costs the extra check below.
-_SUSPECT_NUMBER = re.compile(rb"(?:\A|[:,\[])\s*-?(?:NaN|Infinity|\d+(?:\.\d+)?[eE]\+?\d{3}|\d{200})")
+# and only ends at ",", "]", "}" or the end, so this never misses one. Requiring the end delimiter keeps sha256
+# digests and kernel register dumps inside strings from matching (they hit ~1/3 of RHEL/SLES CSAF bytes without it).
+# A match inside a string only costs the extra check below.
+_SUSPECT_NUMBER = re.compile(rb"(?:\A|[:,\[])\s*-?(?:NaN|Infinity|\d+(?:\.\d+)?[eE]\+?\d{3,}|\d{200}[\d.eE+-]*)(?=\s*(?:[,\]}]|\Z))")
 
 
 def loads(data: bytes | str) -> Any:

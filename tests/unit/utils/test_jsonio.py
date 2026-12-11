@@ -20,6 +20,7 @@ ORJSON_REJECTED = [
     pytest.param(b"[1, -1e999]", id="negative overflow"),
     pytest.param(b'{"a": {"b": [1E+400]}}', id="nested overflow"),
     pytest.param(b"1" + b"0" * 400 + b".0", id="overflow without exponent"),
+    pytest.param(b"[1e4000]", id="overflow with 4-digit exponent"),
     pytest.param(b"\xff", id="invalid utf-8"),
     pytest.param(b'"\xed\xa0\x80"', id="lone surrogate in bytes"),
     pytest.param(b'"\\ud800"', id="escaped lone surrogate"),
