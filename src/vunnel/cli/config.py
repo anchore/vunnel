@@ -162,6 +162,8 @@ class Application(BaseSettings):
                 runtime_cfg.import_results_host = common.import_results.host
             if not runtime_cfg.import_results_path:
                 runtime_cfg.import_results_path = common.import_results.path
+            if runtime_cfg.skip_newer_archive_check is None:
+                runtime_cfg.skip_newer_archive_check = common.import_results.skip_newer_archive_check
             if runtime_cfg.user_agent is None:
                 runtime_cfg.user_agent = common.user_agent
         return self

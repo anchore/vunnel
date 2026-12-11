@@ -112,6 +112,7 @@ def test_run(mocker, monkeypatch) -> None:
                     existing_input=provider.InputStatePolicy.KEEP,
                     existing_results=provider.InputStatePolicy.KEEP,
                     result_store=result.StoreStrategy.SQLITE,
+                    skip_newer_archive_check=False,
                     import_results_host="",
                     import_results_path="providers/{provider_name}/listing.json",
                     import_results_enabled=False,

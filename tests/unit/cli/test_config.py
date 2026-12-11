@@ -275,9 +275,14 @@ def test_common_import_results_from_yaml_propagates(tmp_path):
 
 def test_common_import_results_from_env_propagates(monkeypatch):
     monkeypatch.setenv("VUNNEL_PROVIDERS__COMMON__IMPORT_RESULTS__ENABLED", "true")
+    monkeypatch.setenv("VUNNEL_PROVIDERS__COMMON__IMPORT_RESULTS__SKIP_NEWER_ARCHIVE_CHECK", "true")
+    monkeypatch.setenv("VUNNEL_PROVIDERS__NVD__RUNTIME__SKIP_NEWER_ARCHIVE_CHECK", "false")
     cfg = config.load(path="/does/not/exist.yaml")
 
     assert cfg.providers.alpine.runtime.import_results_enabled is True
+    assert cfg.providers.alpine.runtime.skip_newer_archive_check is True
+    # a provider's own value wins over common
+    assert cfg.providers.nvd.runtime.skip_newer_archive_check is False
 
 
 def test_unknown_yaml_key_is_ignored(tmp_path):

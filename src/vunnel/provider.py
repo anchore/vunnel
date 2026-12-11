@@ -71,8 +71,9 @@ class RuntimeConfig:
     existing_results: ResultStatePolicy = ResultStatePolicy.KEEP
     # the format the results should be written in
     result_store: result.StoreStrategy = result.StoreStrategy.FLAT_FILE
-    # skip checks for newer archive if true (always download latest)
-    skip_newer_archive_check: bool = False
+    # skip checks for newer archive if true (always download latest). None means unset, so
+    # providers.common.import_results.skip_newer_archive_check applies (and is treated as False here)
+    skip_newer_archive_check: bool | None = None
     # skip downloading any data; useful for working on a provider with a slow download step
     skip_download: bool = False
 
