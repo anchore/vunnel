@@ -16,9 +16,6 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# VUNNEL_* env vars that are not config paths, or are single-level ones
-_NON_NESTED_ENV = {"VUNNEL_ROOT", "VUNNEL_PLUGIN_OVERRIDE_MODE"}
-
 # the yaml path for the current load() call. Only load() sets it, so a bare Application() never reads a yaml file.
 _config_path: ContextVar[str | None] = ContextVar("vunnel_config_path", default=None)
 
@@ -178,10 +175,12 @@ class Application(BaseSettings):
 
 def _warn_legacy_env() -> None:
     # nested env names moved from "_" to "__" (VUNNEL_LOG_LEVEL is now VUNNEL_LOG__LEVEL). The old names are
-    # not read (no compatibility shim), so say they are ignored rather than dropping them silently.
+    # not read (no compatibility shim), so say they are ignored rather than dropping them silently. A top-level
+    # field name is still read (VUNNEL_LOG takes a JSON object), and VUNNEL_PLUGIN_OVERRIDE_MODE isn't config.
+    read = {f"VUNNEL_{f.upper()}" for f in Application.model_fields} | {"VUNNEL_PLUGIN_OVERRIDE_MODE"}
     for name in os.environ:
         upper = name.upper()
-        if upper.startswith("VUNNEL_") and "__" not in upper and upper not in _NON_NESTED_ENV:
+        if upper.startswith("VUNNEL_") and "__" not in upper and upper not in read:
             logger.warning(
                 "ignoring env var %s: nested config env vars join each level with '__' "
                 "(for example VUNNEL_LOG__LEVEL or VUNNEL_PROVIDERS__NVD__REQUEST_TIMEOUT)",

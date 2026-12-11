@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import os
+
 import pytest
 from pydantic import ValidationError
 from vunnel import provider, providers, result
@@ -329,13 +331,20 @@ def test_every_provider_is_configurable():
 
 
 def test_legacy_single_underscore_env_is_ignored_with_warning(monkeypatch, caplog):
+    # a developer's own VUNNEL_* exports would change what load() reads and warns about
+    for name in list(os.environ):
+        if name.upper().startswith("VUNNEL_"):
+            monkeypatch.delenv(name)
     monkeypatch.setenv("VUNNEL_PROVIDERS_NVD_REQUEST_TIMEOUT", "5")
     monkeypatch.setenv("VUNNEL_ROOT", "/from/env")
+    monkeypatch.setenv("VUNNEL_LOG", '{"level": "DEBUG"}')
 
     cfg = config.load(path="/does/not/exist.yaml")
 
     assert cfg.providers.nvd.request_timeout == providers.nvd.Config().request_timeout
     assert cfg.root == "/from/env"
+    assert cfg.log.level == "DEBUG"
     warned = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
-    assert len(warned) == 1
-    assert "VUNNEL_PROVIDERS_NVD_REQUEST_TIMEOUT" in warned[0]
+    assert any("VUNNEL_PROVIDERS_NVD_REQUEST_TIMEOUT" in w for w in warned)
+    # top-level fields are read, so they must not be reported as ignored
+    assert not any("VUNNEL_ROOT:" in w or "VUNNEL_LOG:" in w for w in warned)
