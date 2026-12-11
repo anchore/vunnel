@@ -11,11 +11,11 @@ from importlib import metadata
 from typing import TYPE_CHECKING
 
 import xxhash
-from mashumaro.mixins.dict import DataClassDictMixin
+from pydantic import TypeAdapter
 
 from vunnel import schema as schema_def
 from vunnel import utils
-from vunnel.utils import hasher, jsonio
+from vunnel.utils import hasher
 
 if TYPE_CHECKING:
     from collections.abc import Generator
@@ -38,7 +38,7 @@ class File:
 
 
 @dataclass
-class State(DataClassDictMixin):
+class State:
     provider: str
     urls: list[str]
     store: str
@@ -64,7 +64,7 @@ class State(DataClassDictMixin):
     def read(root: str) -> State:
         metadata_path = os.path.join(root, METADATA_FILENAME)
         with open(metadata_path, "rb") as f:
-            return State.from_dict(jsonio.loads(f.read()))
+            return _STATE_ADAPTER.validate_json(f.read())
 
     def write(self, root: str, results: str, update_listing: bool = True) -> str:
         metadata_path = os.path.join(root, METADATA_FILENAME)
@@ -120,6 +120,10 @@ class State(DataClassDictMixin):
                         count += 1
 
         return count
+
+
+# validation runs State.__post_init__; writes stay on stdlib json (see State.write)
+_STATE_ADAPTER = TypeAdapter(State)
 
 
 class Workspace:
