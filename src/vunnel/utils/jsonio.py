@@ -37,4 +37,3 @@ def dumps(obj: Any, indent: bool = False) -> bytes:
 def _to_bytes(data: bytes | str) -> bytes:
     # a str with a lone surrogate raises UnicodeEncodeError (a ValueError) here; pydantic_core raises TypeError
     return data.encode() if isinstance(data, str) else data
-
