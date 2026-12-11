@@ -147,9 +147,10 @@ providers:
 
 Use `vunnel config` to get a better idea of all of the possible configuration options.
 
-Config values (other than whole lists) can also be set with environment variables, which take precedence over the
-config file. The name is
-`VUNNEL_` followed by the config path with each level joined by `__` (double underscore):
+Config values (other than whole lists and dicts) can also be set with environment variables, which take precedence over
+the config file. The name is
+`VUNNEL_` followed by the config path with each level joined by `__` (double underscore). Set one dict key with one
+more `__` level:
 
 ```
 VUNNEL_ROOT=./processed-data

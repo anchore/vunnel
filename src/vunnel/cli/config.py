@@ -116,8 +116,8 @@ class Application(BaseSettings):
     Values come from (highest precedence first): init kwargs, VUNNEL_* env vars, the yaml file passed to load(),
     then defaults. Env var names are VUNNEL_ + the field path joined with "__", for example
     VUNNEL_LOG__LEVEL or VUNNEL_PROVIDERS__NVD__RUNTIME__ON_ERROR__RETRY_COUNT. A dict key is one more level, and
-    "null" sets None. Whole lists can't be set from env (provider configs are stdlib dataclasses, which
-    pydantic-settings doesn't descend into for JSON decoding).
+    "null" sets None. Whole lists and dicts can't be set from env (provider configs are stdlib dataclasses, which
+    pydantic-settings doesn't descend into for JSON decoding); set one dict key with one more "__" level instead.
     """
 
     model_config = SettingsConfigDict(
