@@ -22,7 +22,6 @@ REJECTED = [
     pytest.param(b'"\\ud800"', id="escaped lone surrogate"),
     pytest.param('"\ud800"', id="lone surrogate in str"),
     pytest.param(b"[" * 1025 + b"]" * 1025, id="depth over orjson's 1024"),
-    pytest.param(b"[" * 250 + b"]" * 250, id="depth 250"),
     pytest.param(b"[1,]", id="trailing comma"),
 ]
 
@@ -32,6 +31,13 @@ REJECTED = [
 def test_rejects(parse, doc):
     with pytest.raises(ValueError):
         parse(doc)
+
+
+@pytest.mark.parametrize("parse", [jsonio.loads, lambda d: jsonio.validate_json(_ANY, d)], ids=["loads", "validate_json"])
+def test_depth_250_rejected_unlike_orjson(parse):
+    # a known difference: orjson allowed nesting up to 1024, jsonio stops at about 200
+    with pytest.raises(ValueError):
+        parse(b"[" * 250 + b"]" * 250)
 
 
 @pytest.mark.parametrize(
