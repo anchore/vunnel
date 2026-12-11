@@ -8,11 +8,10 @@ import re
 import time
 from typing import TYPE_CHECKING, Any
 
-import orjson
 import requests
 
 from vunnel.tool import fixdate
-from vunnel.utils import http_wrapper
+from vunnel.utils import http_wrapper, jsonio
 from vunnel.utils.vulnerability import FixAvailability, FixedIn, Vulnerability
 
 if TYPE_CHECKING:
@@ -83,7 +82,7 @@ class Parser:
         os.makedirs(self.workspace.input_path, exist_ok=True)
 
         with open(self.input_file_path, "wb") as f:
-            f.write(orjson.dumps(response.json(), option=orjson.OPT_INDENT_2))
+            f.write(jsonio.dumps(response.json(), indent=True))
 
         self.logger.debug(f"Saved input data to {self.input_file_path}")
 
@@ -91,7 +90,7 @@ class Parser:
         """Load the all.json data from disk."""
         self.logger.debug(f"Loading data from {self.input_file_path}")
         with open(self.input_file_path, "rb") as f:
-            return orjson.loads(f.read())
+            return jsonio.loads(f.read())
 
     def _fetch_and_cache_asa_date(self, asa_id: str) -> None:
         """Fetch publication date for an ASA advisory and store in cache.

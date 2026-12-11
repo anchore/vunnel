@@ -4,10 +4,12 @@ from typing import Any
 
 from mashumaro import field_options
 from mashumaro.config import BaseConfig
-from mashumaro.mixins.orjson import DataClassORJSONMixin
+from mashumaro.mixins.dict import DataClassDictMixin
+
+from vunnel.utils import jsonio
 
 
-class OmitNoneORJSONModel(DataClassORJSONMixin):
+class OmitNoneModel(DataClassDictMixin):
     class Config(BaseConfig):
         omit_none = True
 
@@ -25,7 +27,7 @@ def _omit_empty(d: dict[str, Any], *keys: str) -> dict[str, Any]:
 
 
 @dataclass
-class CVSS_V3(DataClassORJSONMixin):
+class CVSS_V3(DataClassDictMixin):
     # required per CVSS v3.0/v3.1 schema
     base_score: float = field(metadata=field_options(alias="baseScore"))
     base_severity: str = field(metadata=field_options(alias="baseSeverity"))
@@ -47,7 +49,7 @@ class CVSS_V3(DataClassORJSONMixin):
 
 
 @dataclass
-class CVSS_V2(DataClassORJSONMixin):
+class CVSS_V2(DataClassDictMixin):
     # required per CVSS v2.0 schema
     base_score: float = field(metadata=field_options(alias="baseScore"))
     vector_string: str = field(metadata=field_options(alias="vectorString"))
@@ -66,21 +68,21 @@ class CVSS_V2(DataClassORJSONMixin):
 
 
 @dataclass
-class Reference(OmitNoneORJSONModel):
+class Reference(OmitNoneModel):
     category: str
     summary: str
     url: str
 
 
 @dataclass
-class Note(OmitNoneORJSONModel):
+class Note(OmitNoneModel):
     category: str
     text: str
     title: str
 
 
 @dataclass
-class ProductStatus(OmitNoneORJSONModel):
+class ProductStatus(OmitNoneModel):
     # all 8 properties defined by the CSAF 2.0 spec (section 3.2.3.9); RHEL's CSAF only
     # ever populates fixed/known_affected/known_not_affected/under_investigation, but
     # other publishers (e.g. SUSE) use the full set.
@@ -108,7 +110,7 @@ class ProductStatus(OmitNoneORJSONModel):
 
 
 @dataclass
-class Threat(OmitNoneORJSONModel):
+class Threat(OmitNoneModel):
     category: str
     details: str
     product_ids: list[str] = field(default_factory=list)
@@ -118,25 +120,25 @@ class Threat(OmitNoneORJSONModel):
 
 
 @dataclass
-class CWE(OmitNoneORJSONModel):
+class CWE(OmitNoneModel):
     id: str
     name: str
 
 
 @dataclass
-class Flag(OmitNoneORJSONModel):
+class Flag(OmitNoneModel):
     label: str
     product_ids: list[str]
 
 
 @dataclass
-class VulnID(OmitNoneORJSONModel):
+class VulnID(OmitNoneModel):
     system_name: str
     text: str
 
 
 @dataclass
-class Remediation(OmitNoneORJSONModel):
+class Remediation(OmitNoneModel):
     category: str
     details: str
     product_ids: list[str]
@@ -145,14 +147,14 @@ class Remediation(OmitNoneORJSONModel):
 
 
 @dataclass
-class Score(OmitNoneORJSONModel):
+class Score(OmitNoneModel):
     products: list[str]
     cvss_v3: CVSS_V3 | None = None
     cvss_v2: CVSS_V2 | None = None
 
 
 @dataclass
-class Vulnerability(OmitNoneORJSONModel):
+class Vulnerability(OmitNoneModel):
     title: str
     cve: str
     cwe: CWE | None = None
@@ -172,13 +174,13 @@ class Vulnerability(OmitNoneORJSONModel):
 
 
 @dataclass
-class FullProductName(OmitNoneORJSONModel):
+class FullProductName(OmitNoneModel):
     name: str
     product_id: str
 
 
 @dataclass
-class Relationship(OmitNoneORJSONModel):
+class Relationship(OmitNoneModel):
     category: str
     full_product_name: FullProductName
     product_reference: str
@@ -186,20 +188,20 @@ class Relationship(OmitNoneORJSONModel):
 
 
 @dataclass
-class ProductIdentificationHelper(OmitNoneORJSONModel):
+class ProductIdentificationHelper(OmitNoneModel):
     cpe: str | None = None
     purl: str | None = None
 
 
 @dataclass
-class Product(OmitNoneORJSONModel):
+class Product(OmitNoneModel):
     name: str
     product_id: str
     product_identification_helper: ProductIdentificationHelper | None = None
 
 
 @dataclass
-class Branch(OmitNoneORJSONModel):
+class Branch(OmitNoneModel):
     category: str
     name: str
     branches: list["Branch"] = field(default_factory=list)
@@ -244,7 +246,7 @@ class Branch(OmitNoneORJSONModel):
 
 
 @dataclass
-class ProductTree(OmitNoneORJSONModel):
+class ProductTree(OmitNoneModel):
     relationships: list[Relationship] = field(default_factory=list)
     branches: list[Branch] = field(default_factory=list)
     product_id_to_parent: dict[str, str] = field(
@@ -296,25 +298,25 @@ class ProductTree(OmitNoneORJSONModel):
 
 
 @dataclass
-class AggregateSeverity(OmitNoneORJSONModel):
+class AggregateSeverity(OmitNoneModel):
     namespace: str
     text: str
 
 
 @dataclass
-class TLP(OmitNoneORJSONModel):
+class TLP(OmitNoneModel):
     label: str
     url: str
 
 
 @dataclass
-class Distribution(OmitNoneORJSONModel):
+class Distribution(OmitNoneModel):
     text: str
     tlp: TLP
 
 
 @dataclass
-class Publisher(OmitNoneORJSONModel):
+class Publisher(OmitNoneModel):
     # spec section 3.2.1.8: only category/name/namespace are mandatory --
     # contact_details and issuing_authority are both optional (SUSE's docs omit
     # issuing_authority entirely).
@@ -326,26 +328,26 @@ class Publisher(OmitNoneORJSONModel):
 
 
 @dataclass
-class GeneratorEngine(OmitNoneORJSONModel):
+class GeneratorEngine(OmitNoneModel):
     name: str
     version: str
 
 
 @dataclass
-class Generator(OmitNoneORJSONModel):
+class Generator(OmitNoneModel):
     date: str
     engine: GeneratorEngine
 
 
 @dataclass
-class RevisionEntry(OmitNoneORJSONModel):
+class RevisionEntry(OmitNoneModel):
     date: str
     number: str  # yes, really
     summary: str
 
 
 @dataclass
-class Tracking(OmitNoneORJSONModel):
+class Tracking(OmitNoneModel):
     current_release_date: str
     generator: Generator
     id: str
@@ -356,7 +358,7 @@ class Tracking(OmitNoneORJSONModel):
 
 
 @dataclass
-class Document(OmitNoneORJSONModel):
+class Document(OmitNoneModel):
     category: str
     csaf_version: str
     publisher: Publisher
@@ -373,7 +375,7 @@ class Document(OmitNoneORJSONModel):
 
 
 @dataclass
-class CSAFDoc(OmitNoneORJSONModel):
+class CSAFDoc(OmitNoneModel):
     document: Document
     # spec section 3.2: only `document` is mandatory -- `product_tree` and
     # `vulnerabilities` are both optional. A publisher can validly emit a
@@ -387,5 +389,5 @@ class CSAFDoc(OmitNoneORJSONModel):
 
 
 def from_path(path: str) -> CSAFDoc:
-    with open(path) as fh:
-        return CSAFDoc.from_json(fh.read())
+    with open(path, "rb") as fh:
+        return CSAFDoc.from_dict(jsonio.loads(fh.read()))

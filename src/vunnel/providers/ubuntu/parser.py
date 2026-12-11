@@ -8,12 +8,10 @@ from collections import defaultdict
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-import orjson
-
 from vunnel import schema
 from vunnel.tool import fixdate
 from vunnel.utils import http_wrapper as http
-from vunnel.utils import silent_remove
+from vunnel.utils import jsonio, silent_remove
 
 from . import cve_rows, parser_legacy, tracker, vex_cache
 from .os_downconvert import (
@@ -443,8 +441,8 @@ class Parser:
 
     def _parse_json(self, name: str, raw: bytes) -> dict[str, Any] | None:
         try:
-            data = orjson.loads(raw)
-        except orjson.JSONDecodeError:
+            data = jsonio.loads(raw)
+        except ValueError:
             self.logger.warning(f"failed to parse {name}")
             return None
         # a top-level JSON array, or any other non-object shape, is not one of

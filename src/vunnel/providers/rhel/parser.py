@@ -15,7 +15,6 @@ from datetime import datetime as dt
 from decimal import Decimal as D
 from typing import TYPE_CHECKING, ClassVar
 
-import orjson
 from cvss import CVSS3
 from dateutil import parser as dt_parser
 
@@ -24,7 +23,7 @@ from vunnel.providers.rhel.product_id import minor_from_dist_tag, parse_product_
 from vunnel.providers.rhel.rhsa_provider import AffectedRelease, CSAFRHSAProvider
 from vunnel.tool import fixdate
 from vunnel.utils import http_wrapper as http
-from vunnel.utils import rpm
+from vunnel.utils import jsonio, rpm
 from vunnel.utils.vulnerability import vulnerability_element
 
 if TYPE_CHECKING:
@@ -152,8 +151,8 @@ class Parser:
 
         try:
             if not do_full_sync and os.path.exists(min_cve_file) and os.path.exists(full_cve_file):
-                with open(min_cve_file, encoding="utf-8") as fp:  # load minimal cve from disk
-                    min_cve_fs = orjson.loads(fp.read())
+                with open(min_cve_file, "rb") as fp:  # load minimal cve from disk
+                    min_cve_fs = jsonio.loads(fp.read())
                 if min_cve_fs == min_cve_api:  # only case where a download is not necessary
                     download = False
                 else:
@@ -166,7 +165,7 @@ class Parser:
 
                 # save minimal to disk
                 with open(min_cve_file, "wb") as fp:
-                    fp.write(orjson.dumps(min_cve_api))
+                    fp.write(jsonio.dumps(min_cve_api))
 
             return download
         except Exception as e:
@@ -196,7 +195,7 @@ class Parser:
                 count += len(results)
 
                 with open(min_cve_file, "wb") as fp:
-                    fp.write(orjson.dumps(results))
+                    fp.write(jsonio.dumps(results))
 
             return count
 
@@ -205,8 +204,8 @@ class Parser:
 
         for file in os.listdir(dir_path):
             if file.endswith(".json"):
-                with open(os.path.join(dir_path, file), encoding="utf-8") as fp:
-                    yield orjson.loads(fp.read())
+                with open(os.path.join(dir_path, file), "rb") as fp:
+                    yield jsonio.loads(fp.read())
 
     # TODO: ALEX, should skip_if_exists be hooked up here? (currently unused)
     def _sync_cves(self, skip_if_exists=False, do_full_sync=True):  # noqa: PLR0915, PLR0912, C901
@@ -996,8 +995,8 @@ class Parser:
 
     def _read_cve_file(self, cve_id: str, cve_file_path: str) -> tuple[str, dict]:
         """Read CVE file from disk. This runs in parallel in the producer threads."""
-        with open(cve_file_path, encoding="utf-8") as fp:
-            content = orjson.loads(fp.read())
+        with open(cve_file_path, "rb") as fp:
+            content = jsonio.loads(fp.read())
         return cve_id, content
 
     def _start_cve_reader_producer(

@@ -45,7 +45,7 @@ import os
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-import orjson
+from vunnel.utils import jsonio
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -102,7 +102,7 @@ class RowStore:
         if self._write_handle is None:
             raise RuntimeError("RowStore.write outside the writing context")
         key = cve.encode()
-        body = orjson.dumps(payload)
+        body = jsonio.dumps(payload)
         self._write_handle.write(key + _SEPARATOR + body + _TERMINATOR)
         self._offsets[cve] = (self._position + len(key) + len(_SEPARATOR), len(body))
         self._position += len(key) + len(_SEPARATOR) + len(body) + len(_TERMINATOR)
@@ -124,7 +124,7 @@ class RowStore:
             self._read_handle = open(self.path, "rb")  # noqa: SIM115
         offset, length = location
         self._read_handle.seek(offset)
-        return orjson.loads(self._read_handle.read(length))
+        return jsonio.loads(self._read_handle.read(length))
 
     def close(self) -> None:
         for name in ("_write_handle", "_read_handle"):

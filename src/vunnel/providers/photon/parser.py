@@ -8,10 +8,9 @@ import subprocess
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-import orjson
-
 from vunnel.tool import fixdate
 from vunnel.utils import http_wrapper as http
+from vunnel.utils import jsonio
 from vunnel.utils.vulnerability import (
     AdvisorySummary,
     FixedIn,
@@ -260,7 +259,7 @@ class Parser:
             return
 
         with open(filepath, "rb") as f:
-            cve_data = orjson.loads(f.read())
+            cve_data = jsonio.loads(f.read())
 
         # Group CVEs by ID since multiple packages can be affected by the same CVE
         cve_map: dict[str, list[dict[str, Any]]] = {}

@@ -7,7 +7,7 @@ import shutil
 import tarfile
 from unittest.mock import patch
 
-import orjson
+from vunnel.utils import jsonio
 import pytest
 
 from vunnel import provider, result, workspace
@@ -83,7 +83,7 @@ def _write_archive(dst: str, fixture_dir: str | None, subdir: str | None, prefix
                     full = os.path.join(root, fname)
                     tar.add(full, arcname=f"{prefix}/" + os.path.relpath(full, src).replace(os.sep, "/"))
         for i, obj in enumerate(extra or []):
-            raw = orjson.dumps(obj)
+            raw = jsonio.dumps(obj)
             info = tarfile.TarInfo(name=f"{prefix}/cve/planted/{i:04d}.json")
             info.size = len(raw)
             tar.addfile(info, io.BytesIO(raw))
@@ -154,7 +154,7 @@ def _vex_document(cve: str, statements: list[tuple]) -> dict:
 
 def _fixture_record(fixture_dir: str, relative_path: str) -> dict:
     with open(os.path.join(fixture_dir, relative_path), "rb") as fh:
-        return orjson.loads(fh.read())
+        return jsonio.loads(fh.read())
 
 
 def _fixture_records(fixture_dir: str, subdir: str) -> list[dict]:
@@ -501,7 +501,7 @@ class TestOSVDistil:
         record = _fixture_record(fixture_dir, "osv-withdrawn/cve/2014/UBUNTU-CVE-2014-6422.json")
         assert record["withdrawn"]
         payload = distil_osv(record, rejected=False).to_payload()
-        assert "withdrawn" not in orjson.dumps(payload).decode()
+        assert "withdrawn" not in jsonio.dumps(payload).decode()
 
     def test_a_row_round_trips_through_the_scratch_file(self, fixture_dir, tmp_path):
         record = _fixture_record(fixture_dir, "osv/cve/2021/UBUNTU-CVE-2021-3782.json")
@@ -1128,7 +1128,7 @@ class TestVEXAtEmitTime:
         # the same CVE's not_affected statement for focal is stated, so the
         # absence above is the `fixed` status and not the record going missing
         assert "ubuntu:20.04/cve-2014-3566" in emitted
-        assert "1.1.1f-1ubuntu2.24" not in orjson.dumps(emitted).decode()
+        assert "1.1.1f-1ubuntu2.24" not in jsonio.dumps(emitted).decode()
 
     def test_wont_fix_comes_from_the_statement_prose(self, fresh_workspace, fixture_dir, auto_fake_fixdate_finder):
         # CVE-2016-20013 / noble / glibc is Canonical's "decided not to fix" case.
@@ -1790,8 +1790,8 @@ class TestProOnlyInference:
         # record from there.
         _seed_osv(fresh_workspace, fixture_dir, "osv-clearance-cases")
         emitted = _run(fresh_workspace)
-        assert "1.1.1-1ubuntu2.fips.2.1~18.04.21" not in orjson.dumps(emitted).decode()
-        assert "1.1.1f-1ubuntu2.fips.17" not in orjson.dumps(emitted).decode()
+        assert "1.1.1-1ubuntu2.fips.2.1~18.04.21" not in jsonio.dumps(emitted).decode()
+        assert "1.1.1f-1ubuntu2.fips.17" not in jsonio.dumps(emitted).decode()
         # the mainline fix for the same CVE and package is emitted
         assert _versions(emitted["ubuntu:18.04/cve-2022-4450"], "openssl") == ["1.1.1-1ubuntu2.1~18.04.21"]
 
@@ -2121,7 +2121,7 @@ def _usn_overlay_from_fixture(fixture_dir: str, *names: str) -> USNFixDateOverla
     overlay = USNFixDateOverlay()
     for name in names:
         with open(os.path.join(fixture_dir, "osv", "usn", name), "rb") as fh:
-            overlay.ingest_record(orjson.loads(fh.read()))
+            overlay.ingest_record(jsonio.loads(fh.read()))
     return overlay
 
 
@@ -2234,7 +2234,7 @@ class TestProviderUpdate:
         schemas = set()
         for f in ws.result_files():
             with open(f, "rb") as fh:
-                schemas.add(orjson.loads(fh.read())["schema"])
+                schemas.add(jsonio.loads(fh.read())["schema"])
         assert schemas and all("/os/schema-" in s for s in schemas), schemas
 
     def test_writes_the_merge_and_the_passthrough_together(self, helpers, fixture_dir, auto_fake_fixdate_finder):

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import os
 
-import orjson
+from vunnel.utils import jsonio
 
 
 def connection(path, serializer="raw"):
@@ -89,8 +89,8 @@ class JSONSerializer:
         self.data = {}
 
     def load(self):
-        with open(self.path) as fp:
-            self.data = orjson.loads(fp.read())
+        with open(self.path, "rb") as fp:
+            self.data = jsonio.loads(fp.read())
         return self.data
 
     def commit(self, data=None):
@@ -102,7 +102,7 @@ class JSONSerializer:
         data = data or self.data
         self.data.update(data)
         with open(self.path, "wb") as fp:
-            fp.write(orjson.dumps(data))
+            fp.write(jsonio.dumps(data))
 
 
 class RawSerializer:

@@ -1,6 +1,5 @@
+import json
 import os
-
-import orjson
 
 root_directory = "tests/unit/providers"
 
@@ -9,18 +8,16 @@ def pretty_print_json_file(file_path):
     try:
         with open(file_path, "rb") as file:
             existing = file.read()
-            data = orjson.loads(existing)
+            data = json.loads(existing)  # noqa: TID251
 
-        formatted = orjson.dumps(
-            data,
-            option=orjson.OPT_INDENT_2 | orjson.OPT_SORT_KEYS | orjson.OPT_APPEND_NEWLINE)
+        formatted = (json.dumps(data, indent=2, sort_keys=True, ensure_ascii=False) + "\n").encode()  # noqa: TID251
         if formatted == existing:
             return
 
         with open(file_path, "wb") as file:
             file.write(formatted)
             print(f"Formatted: {file_path}")
-    except (OSError, orjson.JSONDecodeError) as e:
+    except (OSError, ValueError) as e:
         print(f"Error processing {file_path}: {e}")
 
 

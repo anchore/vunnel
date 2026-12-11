@@ -7,10 +7,9 @@ import os
 import re
 from typing import TYPE_CHECKING, Any
 
-import orjson
-
 from vunnel.tool import fixdate
 from vunnel.utils import http_wrapper as http
+from vunnel.utils import jsonio
 
 if TYPE_CHECKING:
     import datetime
@@ -114,7 +113,7 @@ class Parser:
             return None
         filepath = os.path.join(self.workspace.input_path, f"{alias}.json")
         with open(filepath, "wb") as f:
-            f.write(orjson.dumps(update))
+            f.write(jsonio.dumps(update))
         return filepath
 
     def _download(self) -> None:
@@ -202,7 +201,7 @@ class Parser:
         updates = []
         for filepath in self._existing_input_files():
             with open(filepath, "rb") as f:
-                updates.append(orjson.loads(f.read()))
+                updates.append(jsonio.loads(f.read()))
         return updates
 
     @staticmethod

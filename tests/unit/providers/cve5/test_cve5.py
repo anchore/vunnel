@@ -9,7 +9,7 @@ import time
 from unittest.mock import MagicMock
 
 import jsonschema
-import orjson
+from vunnel.utils import jsonio
 import pytest
 import requests
 import zstandard
@@ -82,7 +82,7 @@ def manifest_for(archive: bytes) -> dict:
 
 def _response(payload: bytes) -> MagicMock:
     response = MagicMock(status_code=200, iter_content=lambda chunk_size=None: [payload])  # noqa: ARG005
-    response.json.side_effect = lambda: orjson.loads(payload)
+    response.json.side_effect = lambda: jsonio.loads(payload)
     response.__enter__.return_value = response
     return response
 
@@ -133,7 +133,7 @@ def serve(mocker):
             state["archive"] = archive
             manifest = manifest_for(archive) if manifest is None else manifest
         if manifest is not None:
-            state["manifest"] = manifest if isinstance(manifest, bytes) else orjson.dumps(manifest)
+            state["manifest"] = manifest if isinstance(manifest, bytes) else jsonio.dumps(manifest)
         state["errors"] = errors or {}
         return calls
 
@@ -158,7 +158,7 @@ def expected_records(exclude: tuple[str, ...] = (), only: tuple[str, ...] = ()) 
     for path in [os.path.join(FIXTURES, n) for n in only] or RECORD_FILES:
         if os.path.basename(path) in exclude:
             continue
-        record = orjson.loads(_read(path))
+        record = jsonio.loads(_read(path))
         out[manager.cve_to_id(record["cveMetadata"]["cveId"])] = record
     return out
 
@@ -387,9 +387,9 @@ HALF_RECORD = HALF_RECORD[: len(HALF_RECORD) // 2]
 
 
 def _with_cve_id(cve_id: str) -> bytes:
-    record = orjson.loads(_read(os.path.join(FIXTURES, "CVE-2026-85091.json")))
+    record = jsonio.loads(_read(os.path.join(FIXTURES, "CVE-2026-85091.json")))
     record["cveMetadata"]["cveId"] = cve_id
-    return orjson.dumps(record)
+    return jsonio.dumps(record)
 
 
 @pytest.mark.parametrize(
@@ -447,7 +447,7 @@ def test_schema_valid_and_snapshot(helpers, serve):
     assert ws.num_result_entries() == 5
     assert ws.result_schemas_valid(require_entries=True)
     for f in ws.result_files():
-        assert orjson.loads(_read(f))["schema"].endswith("schema/vulnerability/cve5/schema-5.2.0.json")
+        assert jsonio.loads(_read(f))["schema"].endswith("schema/vulnerability/cve5/schema-5.2.0.json")
     ws.assert_result_snapshots()
 
 
@@ -458,8 +458,8 @@ def test_schema_invalid_record_is_written_unchanged(helpers, serve):
 
     # the run succeeds and the record is stored as published, even though it fails the schema
     assert ws.num_result_entries() == 6
-    items = [orjson.loads(_read(f))["item"] for f in ws.result_files()]
-    assert orjson.loads(_read(os.path.join(FIXTURES, INVALID))) in items
+    items = [jsonio.loads(_read(f))["item"] for f in ws.result_files()]
+    assert jsonio.loads(_read(os.path.join(FIXTURES, INVALID))) in items
     with pytest.raises(jsonschema.ValidationError):
         ws.result_schemas_valid()
 
@@ -574,10 +574,10 @@ def test_lookup_passes_locator_bound_and_purl_type(helpers, serve, observed_date
 
 def test_malformed_purl_is_logged_and_skipped_beside_a_valid_one(helpers, serve, observed_dates, caplog):
     malformed = "pkg:maven"
-    record = orjson.loads(_read(os.path.join(FIXTURES, "CVE-2025-32897.json")))
+    record = jsonio.loads(_read(os.path.join(FIXTURES, "CVE-2025-32897.json")))
     adp = next(c for c in record["containers"]["adp"] if c["providerMetadata"]["shortName"] == "anchoreadp")
     adp["affected"].insert(0, {"packageURL": malformed, "versions": [{"version": "0", "status": "affected", "lessThan": "9.9"}]})
-    serve(make_archive(include=FIX_DATE_RECORDS, replace={"CVE-2025-32897.json": orjson.dumps(record)}))
+    serve(make_archive(include=FIX_DATE_RECORDS, replace={"CVE-2025-32897.json": jsonio.dumps(record)}))
     ws, p = new_provider(helpers)
 
     with caplog.at_level(logging.WARNING):

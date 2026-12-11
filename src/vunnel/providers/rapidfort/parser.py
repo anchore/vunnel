@@ -34,10 +34,8 @@ import zipfile
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-import orjson
-
 from vunnel.tool import fixdate
-from vunnel.utils import http_wrapper, vulnerability
+from vunnel.utils import http_wrapper, jsonio, vulnerability
 
 if TYPE_CHECKING:
     from collections.abc import Generator
@@ -271,7 +269,7 @@ class Parser:
     ) -> Generator[tuple[str, str, str, dict[str, Any]]]:
         try:
             with archive.open(file_path) as f:
-                data = orjson.loads(f.read())
+                data = jsonio.loads(f.read())
         except Exception:
             self.logger.warning("Failed to parse %s", file_path, exc_info=True)
             return

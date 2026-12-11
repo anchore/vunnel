@@ -4,10 +4,8 @@ import logging
 import os
 from typing import TYPE_CHECKING, Any
 
-import orjson
-
 from vunnel.tool import fixdate
-from vunnel.utils import osv
+from vunnel.utils import jsonio, osv
 
 if TYPE_CHECKING:
     from collections.abc import Generator
@@ -50,8 +48,8 @@ class Parser:
 
     def _load(self) -> Generator[dict[str, Any]]:
         for path in self.client.get():
-            with open(path, encoding="utf-8") as f:
-                yield orjson.loads(f.read())
+            with open(path, "rb") as f:
+                yield jsonio.loads(f.read())
 
     def _normalize(self, vuln_entry: dict[str, Any]) -> tuple[str, str, dict[str, Any]]:
         self.logger.trace("normalizing vulnerability data")  # type: ignore[attr-defined]

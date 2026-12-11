@@ -22,7 +22,7 @@ def simple_mock(mocker):
     responses = [
         mocker.Mock(
             status_code=200,
-            text=json.dumps(first_json_dict).encode("utf-8"),
+            content=json.dumps(first_json_dict).encode("utf-8"),
         ),
     ]
 
@@ -104,7 +104,7 @@ class TestAPI:
             responses.append(
                 mocker.Mock(
                     status_code=200,
-                    text=json.dumps(json_response).encode("utf-8"),
+                    content=json.dumps(json_response).encode("utf-8"),
                 ),
             )
 

@@ -5,9 +5,8 @@ import logging
 import urllib.parse
 from typing import TYPE_CHECKING, Any
 
-import orjson
-
 from vunnel.utils import http_wrapper as http
+from vunnel.utils import jsonio
 
 if TYPE_CHECKING:
     from collections.abc import Generator
@@ -119,7 +118,7 @@ class NvdAPI:
 
         response = self._request(url, parameters, headers)
 
-        payload = orjson.loads(response.text)
+        payload = jsonio.loads(response.content)
         if "message" in payload:
             raise RuntimeError(f"API error: {payload['message']}")
 
@@ -142,7 +141,7 @@ class NvdAPI:
 
             response = self._request(self._cve_api_url_, parameters, headers)
 
-            yield orjson.loads(response.text)
+            yield jsonio.loads(response.content)
 
             index += results_per_page
 

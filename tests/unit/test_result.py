@@ -10,10 +10,10 @@ import pkgutil
 import shutil
 import textwrap
 
-import orjson
 import pytest
 
 from vunnel import result, schema, workspace
+from vunnel.utils import jsonio
 
 
 @pytest.fixture()
@@ -447,15 +447,15 @@ def _vunnel_dataclasses() -> list[type]:
 
 
 def test_no_vunnel_dataclass_has_an_underscore_field():
-    """the result stores serialize envelopes with orjson, which silently drops dataclass fields
-    whose names start with "_" (dataclasses.asdict() kept them), so no payload may have one."""
+    """results written before the move to jsonio dropped dataclass fields whose names start with "_"
+    (jsonio and dataclasses.asdict() keep them), so no payload may have one or its records would change."""
     classes = _vunnel_dataclasses()
     offenders = [
         f"{cls.__module__}.{cls.__qualname__}.{f.name}" for cls in classes for f in dataclasses.fields(cls) if f.name.startswith("_")
     ]
 
     assert classes
-    assert not offenders, f"orjson would drop these fields from results: {offenders}"
+    assert not offenders, f"these fields would change result records: {offenders}"
 
 
 def _self_attributes_assigned(cls: type) -> set[str]:
@@ -481,9 +481,9 @@ def _self_attributes_assigned(cls: type) -> set[str]:
 
 
 def test_no_vunnel_dataclass_sets_a_non_field_attribute():
-    """the result stores serialize envelopes with orjson, which also emits instance attributes
-    that are not dataclass fields (dataclasses.asdict() dropped them), so no payload's own methods
-    (e.g. __post_init__) may set one."""
+    """results written before the move to jsonio also emitted instance attributes that are not
+    dataclass fields (jsonio and dataclasses.asdict() drop them), so no payload's own methods
+    (e.g. __post_init__) may set one or its records would change."""
     classes = _vunnel_dataclasses()
     offenders = []
     for cls in classes:
@@ -491,7 +491,7 @@ def test_no_vunnel_dataclass_sets_a_non_field_attribute():
         offenders += [f"{cls.__module__}.{cls.__qualname__}.{name}" for name in sorted(_self_attributes_assigned(cls) - field_names)]
 
     assert classes
-    assert not offenders, f"orjson would add these attributes to results: {offenders}"
+    assert not offenders, f"these attributes would change result records: {offenders}"
 
 
 def test_self_attributes_assigned_finds_non_field_attributes():
@@ -514,7 +514,7 @@ def test_self_attributes_assigned_finds_non_field_attributes():
 
 
 def test_envelope_serializes_like_asdict():
-    """orjson.dumps(envelope) must match the dataclasses.asdict() output it replaced."""
+    """jsonio.dumps(envelope) must match the dataclasses.asdict() output it replaced."""
 
     @dataclasses.dataclass
     class Inner:
@@ -533,12 +533,11 @@ def test_envelope_serializes_like_asdict():
         item=Payload(id="CVE-2024-0001", inner=Inner(name="pkg", versions=["1.0", "2.0"]), extra={"k": [1, None]}),
     )
 
-    assert orjson.dumps(env) == orjson.dumps(dataclasses.asdict(env))
+    assert jsonio.dumps(env) == jsonio.dumps(dataclasses.asdict(env))
 
 
 def test_envelope_with_vunnel_payload_serializes_like_asdict():
-    """orjson also emits instance attributes that are not dataclass fields (asdict() dropped
-    them), so a real payload dataclass gaining one, e.g. in __post_init__, must fail here."""
+    """a real payload dataclass serializes as its declared fields only, like asdict()."""
     from vunnel.utils import vulnerability
 
     vuln = vulnerability.Vulnerability(
@@ -575,8 +574,22 @@ def test_envelope_with_vunnel_payload_serializes_like_asdict():
     )
     env = result.Envelope(schema="https://example.com/schema.json", identifier="alpine:3.20/CVE-2024-0001", item=vuln)
 
-    assert orjson.loads(orjson.dumps(env)) == dataclasses.asdict(env)
+    assert jsonio.loads(jsonio.dumps(env)) == dataclasses.asdict(env)
 
-    # the guard works: a non-field attribute makes the outputs differ
+    # a non-field attribute is dropped, as asdict() drops it
     vuln.extra = "not a field"  # type: ignore[attr-defined]
-    assert orjson.loads(orjson.dumps(env)) != dataclasses.asdict(env)
+    assert "extra" not in jsonio.loads(jsonio.dumps(env))["item"]
+    assert jsonio.loads(jsonio.dumps(env)) == dataclasses.asdict(env)
+
+
+def test_envelope_keeps_underscore_fields():
+    """underscore fields are declared fields, so they are written (asdict() keeps them too)."""
+
+    @dataclasses.dataclass
+    class Payload:
+        id: str
+        _hidden: int = 1
+
+    env = result.Envelope(schema="s", identifier="i", item=Payload(id="x"))
+
+    assert jsonio.loads(jsonio.dumps(env)) == dataclasses.asdict(env) == {"schema": "s", "identifier": "i", "item": {"id": "x", "_hidden": 1}}

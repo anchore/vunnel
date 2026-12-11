@@ -8,12 +8,11 @@ import tarfile
 from typing import TYPE_CHECKING
 from urllib.parse import urljoin, urlparse
 
-import orjson
 import zstandard
 from packageurl import PackageURL
 
 from vunnel.tool import fixdate
-from vunnel.utils import hasher
+from vunnel.utils import hasher, jsonio
 from vunnel.utils import http_wrapper as http
 
 if TYPE_CHECKING:
@@ -138,8 +137,8 @@ class Manager:
                     if fh is None:
                         continue
                     try:
-                        record = orjson.loads(fh.read())
-                    except orjson.JSONDecodeError as e:
+                        record = jsonio.loads(fh.read())
+                    except ValueError as e:
                         raise ValueError(f"{member.name!r} in {archive_url} is not valid JSON") from e
                     identifier = _identifier(record, f"{member.name!r} in {archive_url}")
                     if identifier in seen:

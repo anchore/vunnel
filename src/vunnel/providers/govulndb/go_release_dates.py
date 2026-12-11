@@ -48,14 +48,13 @@ from datetime import UTC, date, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlparse
 
-import orjson
 import requests
 
 from vunnel.providers.govulndb.go_module_release_dates_data import GO_MODULE_RELEASE_DATES
 from vunnel.providers.govulndb.go_release_dates_data import GO_RELEASE_DATES
 from vunnel.tool import fixdate
 from vunnel.utils import http_wrapper as http
-from vunnel.utils import osv
+from vunnel.utils import jsonio, osv
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping
@@ -473,8 +472,8 @@ def _strip_xss_guard(body: bytes) -> bytes:
 
 def _decode_json(body: bytes, url: str, logger: logging.Logger) -> dict[str, Any] | None:
     try:
-        payload = orjson.loads(body)
-    except orjson.JSONDecodeError as e:
+        payload = jsonio.loads(body)
+    except ValueError as e:
         logger.warning(f"ignoring unparseable release-date response from {url}: {e}")
         return None
     if not isinstance(payload, dict):

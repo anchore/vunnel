@@ -7,8 +7,6 @@ import zipfile
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-import orjson
-
 from vunnel.providers.govulndb.go_release_dates import (
     SOURCE_URLS,
     ReleaseDateResolver,
@@ -18,7 +16,7 @@ from vunnel.providers.govulndb.go_release_dates import (
 )
 from vunnel.tool import fixdate
 from vunnel.utils import http_wrapper as http
-from vunnel.utils import osv
+from vunnel.utils import jsonio, osv
 
 if TYPE_CHECKING:
     from collections.abc import Generator
@@ -101,8 +99,8 @@ class Parser:
             if not name.endswith(".json"):
                 continue
             full_path = os.path.join(id_dir, name)
-            with open(full_path, encoding="utf-8") as f:
-                yield orjson.loads(f.read())
+            with open(full_path, "rb") as f:
+                yield jsonio.loads(f.read())
 
     def _normalize(self, vuln_entry: dict[str, Any]) -> tuple[str, str, dict[str, Any]]:
         vuln_id = vuln_entry["id"]

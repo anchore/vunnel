@@ -33,7 +33,7 @@ import os
 import re
 from typing import TYPE_CHECKING, Any
 
-import orjson
+from vunnel.utils import jsonio
 
 from . import parser_legacy
 from .vex_overlay import BASE_POCKET, NO_FIX, NOT_AFFECTED, WONT_FIX, codename_of_token, pocket_of_token, token_asserts
@@ -99,7 +99,7 @@ def load(snapshot_dir: str, cve: str, logger: logging.Logger) -> parser_legacy.C
         return None
     try:
         with open(path, "rb") as handle:
-            record: dict[str, Any] = orjson.loads(handle.read())
+            record: dict[str, Any] = jsonio.loads(handle.read())
     except Exception:
         logger.exception(f"failed to load normalized cve {path}")
         return None
