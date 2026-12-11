@@ -346,7 +346,7 @@ def test_source_from_environment_takes_precedence(helpers, serve, tmp_path, monk
 
     assert config.load(str(cfg_file)).providers.cve5.url == yaml_url
 
-    monkeypatch.setenv("VUNNEL_PROVIDERS_CVE5_URL", env_url)
+    monkeypatch.setenv("VUNNEL_PROVIDERS__CVE5__URL", env_url)
     cfg = config.load(str(cfg_file))
     assert cfg.providers.cve5.url == env_url
 

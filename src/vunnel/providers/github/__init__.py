@@ -16,7 +16,8 @@ if TYPE_CHECKING:
 
 @dataclass
 class Config:
-    # S105 is disabled for this line because the hard coded value is the name of an env var, not the value of the token
+    # S105 is disabled for this line because the hard coded value is the name of an env var, not the value of the token.
+    # "env:NAME" is read from the environment when the provider is created.
     token: str = "env:GITHUB_TOKEN"  # noqa: S105
     api_url: str = "https://api.github.com/graphql"
     runtime: provider.RuntimeConfig = field(
@@ -36,10 +37,6 @@ class Config:
             RepoAdvisorySource(repo="ruby/ruby", ecosystem="binary", package="ruby"),
         ],
     )
-
-    def __post_init__(self) -> None:
-        if self.token.startswith("env:"):
-            self.token = os.environ.get(self.token[4:], "")
 
     def __str__(self) -> str:
         # sanitize secrets from any output
@@ -66,7 +63,7 @@ class Provider(provider.Provider):
 
         self.parser = Parser(
             workspace=self.workspace,
-            token=config.token,
+            token=provider.resolve_env_ref(config.token) or "",
             api_url=config.api_url,
             download_timeout=config.request_timeout,
             logger=self.logger,

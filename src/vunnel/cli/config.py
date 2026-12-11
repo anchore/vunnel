@@ -1,18 +1,19 @@
 from __future__ import annotations
 
-import logging
-import os
-from dataclasses import dataclass, field, fields, is_dataclass
-from typing import TYPE_CHECKING, Any, Union, get_args, get_origin, get_type_hints
+from contextvars import ContextVar
+from dataclasses import dataclass, field, fields
+from typing import TYPE_CHECKING, Any
+
+from pydantic import model_validator
+from pydantic_settings import BaseSettings, PydanticBaseSettingsSource, SettingsConfigDict, YamlConfigSettingsSource
+
+from vunnel import provider, providers
 
 if TYPE_CHECKING:
     from collections.abc import Generator
 
-import mergedeep
-import yaml
-from mashumaro.mixins.dict import DataClassDictMixin
-
-from vunnel import provider, providers
+# the yaml path for the current load() call. Only load() sets it, so a bare Application() never reads a yaml file.
+_config_path: ContextVar[str | None] = ContextVar("vunnel_config_path", default=None)
 
 
 @dataclass
@@ -59,11 +60,14 @@ class Providers:
     epss: providers.epss.Config = field(default_factory=providers.epss.Config)
     fedora: providers.fedora.Config = field(default_factory=providers.fedora.Config)
     github: providers.github.Config = field(default_factory=providers.github.Config)
+    govulndb: providers.govulndb.Config = field(default_factory=providers.govulndb.Config)
+    hummingbird: providers.hummingbird.Config = field(default_factory=providers.hummingbird.Config)
     kev: providers.kev.Config = field(default_factory=providers.kev.Config)
     mariner: providers.mariner.Config = field(default_factory=providers.mariner.Config)
     minimos: providers.minimos.Config = field(default_factory=providers.minimos.Config)
     nvd: providers.nvd.Config = field(default_factory=providers.nvd.Config)
     oracle: providers.oracle.Config = field(default_factory=providers.oracle.Config)
+    photon: providers.photon.Config = field(default_factory=providers.photon.Config)
     rapidfort: providers.rapidfort.Config = field(default_factory=providers.rapidfort.Config)
     rhel: providers.rhel.Config = field(default_factory=providers.rhel.Config)
     rocky: providers.rocky.Config = field(default_factory=providers.rocky.Config)
@@ -73,21 +77,6 @@ class Providers:
     wolfi: providers.wolfi.Config = field(default_factory=providers.wolfi.Config)
 
     common: CommonProviderConfig = field(default_factory=CommonProviderConfig)
-
-    def __post_init__(self) -> None:
-        for name in self.provider_names():
-            cfg = getattr(self, name)
-
-            runtime_cfg = getattr(cfg, "runtime", None)
-            if runtime_cfg and isinstance(runtime_cfg, provider.RuntimeConfig):
-                if runtime_cfg.import_results_enabled is None:
-                    runtime_cfg.import_results_enabled = self.common.import_results.enabled
-                if not runtime_cfg.import_results_host:
-                    runtime_cfg.import_results_host = self.common.import_results.host
-                if not runtime_cfg.import_results_path:
-                    runtime_cfg.import_results_path = self.common.import_results.path
-                if runtime_cfg.user_agent is None:
-                    runtime_cfg.user_agent = self.common.user_agent
 
     def get(self, name: str) -> Any | None:
         for candidate in self.provider_names():
@@ -118,123 +107,68 @@ class Log:
         self.level = self.level.upper()
 
 
-@dataclass
-class Application(DataClassDictMixin):
+class Application(BaseSettings):
+    """
+    Values come from (highest precedence first): init kwargs, VUNNEL_* env vars, the yaml file passed to load(),
+    then defaults. Env var names are VUNNEL_ + the field path joined with "__", for example
+    VUNNEL_LOG__LEVEL or VUNNEL_PROVIDERS__NVD__RUNTIME__ON_ERROR__RETRY_COUNT. A dict key is one more level, and
+    "null" sets None. Whole lists can't be set from env (provider configs are stdlib dataclasses, which
+    pydantic-settings doesn't descend into for JSON decoding).
+    """
+
+    model_config = SettingsConfigDict(
+        env_prefix="VUNNEL_",
+        env_nested_delimiter="__",
+        env_parse_none_str="null",
+        # unknown keys are ignored (e.g. grype-db's .vunnel.yaml still sets providers.ubuntu.max_workers)
+        extra="ignore",
+        # yaml numbers in str fields (e.g. allow_versions: [13]) stay valid
+        coerce_numbers_to_str=True,
+        # yaml and env are deep-merged onto the full default tree, so a partial nvd.runtime keeps nvd's own defaults
+        nested_model_default_partial_update=True,
+    )
+
     root: str = "./data"
-    log: Log = field(default_factory=Log)
-    providers: Providers = field(default_factory=Providers)
+    log: Log = Log()
+    # an instance, not a factory: nested_model_default_partial_update only reads field defaults
+    providers: Providers = Providers()
 
+    @classmethod
+    def settings_customise_sources(
+        cls,
+        settings_cls: type[BaseSettings],
+        init_settings: PydanticBaseSettingsSource,
+        env_settings: PydanticBaseSettingsSource,
+        dotenv_settings: PydanticBaseSettingsSource,  # noqa: ARG003
+        file_secret_settings: PydanticBaseSettingsSource,  # noqa: ARG003
+    ) -> tuple[PydanticBaseSettingsSource, ...]:
+        # no dotenv or secrets dir: only kwargs, VUNNEL_* env and the yaml file
+        return init_settings, env_settings, YamlConfigSettingsSource(settings_cls, yaml_file=_config_path.get())
 
-def _resolve_field_type(obj: Any, field_name: str) -> type | None:
-    """
-    Resolve the actual type of a dataclass field, handling forward references
-    and Optional/Union types.
-    """
-    try:
-        hints = get_type_hints(type(obj))
-        field_type = hints.get(field_name)
-    except Exception:
-        return None
-
-    if field_type is None:
-        return None
-
-    # handle Optional[X] and Union[X, None] by extracting the non-None type
-    origin = get_origin(field_type)
-    if origin is Union:
-        # get_args returns the types in the union, e.g., (str, None) for Optional[str]
-        args = [arg for arg in get_args(field_type) if arg is not type(None)]
-        if len(args) == 1:
-            return args[0]
-        # for complex unions, fall back to string handling
-        return None
-
-    return field_type
-
-
-def _parse_bool(value: str) -> bool:
-    """Parse a string value to boolean, accepting common truthy/falsy values."""
-    return value.lower() in ("true", "yes", "1", "on")
-
-
-def apply_env_overrides(obj: Any, prefix: str = "VUNNEL") -> None:
-    """
-    Recursively apply env var overrides to dataclass fields.
-
-    Derives env var names from the nested path:
-      Application.root             -> VUNNEL_ROOT
-      Application.log.slim         -> VUNNEL_LOG_SLIM
-      Application.log.level        -> VUNNEL_LOG_LEVEL
-      Application.log.show_level   -> VUNNEL_LOG_SHOW_LEVEL
-
-    Supported types:
-      - str: assigned directly
-      - bool: accepts "true", "yes", "1", "on" (case-insensitive) as truthy
-      - int: parsed as integer
-      - float: parsed as float
-
-    Environment variables always take precedence over config file values.
-    """
-    if not is_dataclass(obj):
-        return
-
-    for f in fields(obj):
-        env_name = f"{prefix}_{f.name}".upper()
-        current_value = getattr(obj, f.name)
-
-        # recurse into nested dataclasses
-        if is_dataclass(current_value):
-            apply_env_overrides(current_value, env_name)
-            continue
-
-        if env_name not in os.environ:
-            continue
-
-        env_value = os.environ[env_name]
-
-        # resolve the field's type, handling Optional and forward references
-        field_type = _resolve_field_type(obj, f.name)
-
-        try:
-            coerced_value: bool | int | float | str
-            if field_type is bool:
-                coerced_value = _parse_bool(env_value)
-            elif field_type is int:
-                coerced_value = int(env_value)
-            elif field_type is float:
-                coerced_value = float(env_value)
-            else:
-                # default to string assignment
-                coerced_value = env_value
-
-            setattr(obj, f.name, coerced_value)
-            logging.debug("config override: %s=%s", env_name, env_value)
-
-        except ValueError as e:
-            type_name = field_type.__name__ if field_type else "unknown"
-            raise ValueError(f"invalid value for {env_name}: {env_value!r} (expected {type_name})") from e
+    @model_validator(mode="after")
+    def _propagate_common(self) -> Application:
+        # this runs after every source is merged. Doing it while the default Providers() is built would bake the
+        # common defaults into every runtime and hide common.* values from yaml or env.
+        common = self.providers.common
+        for name in self.providers.provider_names():
+            runtime_cfg = getattr(getattr(self.providers, name), "runtime", None)
+            if not isinstance(runtime_cfg, provider.RuntimeConfig):
+                continue
+            if runtime_cfg.import_results_enabled is None:
+                runtime_cfg.import_results_enabled = common.import_results.enabled
+            if not runtime_cfg.import_results_host:
+                runtime_cfg.import_results_host = common.import_results.host
+            if not runtime_cfg.import_results_path:
+                runtime_cfg.import_results_path = common.import_results.path
+            if runtime_cfg.user_agent is None:
+                runtime_cfg.user_agent = common.user_agent
+        return self
 
 
 def load(path: str = ".vunnel.yaml") -> Application:
+    # a missing or empty file means defaults (plus env)
+    token = _config_path.set(path)
     try:
-        with open(path, encoding="utf-8") as f:
-            app_object = yaml.safe_load(f.read()) or {}
-            # we need a full default application config first then merge the loaded config on top.
-            # Why? cls.from_dict() will create instances from the dataclass default
-            # and NOT the field definition from the container. So it is possible to specify a
-            # single field in the config and all other fields would be set to the default value
-            # based on the dataclass definition and not any field(default_factory=...) hints
-            # from the containing class.
-            instance = Application().to_dict()
-
-            mergedeep.merge(instance, app_object)
-            cfg = Application.from_dict(instance)
-            if cfg is None:
-                raise FileNotFoundError("parsed empty config")
-    except FileNotFoundError:
-        cfg = Application()
-
-    # ensure env vars take precedence over config file values
-    apply_env_overrides(cfg)
-
-    return cfg
+        return Application()
+    finally:
+        _config_path.reset(token)

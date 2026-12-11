@@ -105,6 +105,14 @@ class RuntimeConfig:
         return f"{host.strip('/')}/{path.strip('/')}"
 
 
+def resolve_env_ref(value: str | None) -> str | None:
+    # "env:NAME" reads NAME from the environment at use time, anything else is the literal value. Resolving here
+    # instead of in a config's __post_init__ keeps secrets out of `vunnel config` and out of import-time defaults.
+    if value and value.startswith("env:"):
+        return os.environ.get(value[4:], "")
+    return value
+
+
 def disallow_existing_input_policy(cfg: RuntimeConfig) -> None:
     if cfg.existing_input != InputStatePolicy.KEEP:
         raise ValueError(

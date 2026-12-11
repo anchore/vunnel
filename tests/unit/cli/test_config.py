@@ -1,9 +1,7 @@
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-from typing import Optional
-
 import pytest
+from pydantic import ValidationError
 from vunnel import provider, providers, result
 from vunnel.cli import config
 
@@ -87,7 +85,8 @@ def test_full_config(helpers):
                 request_timeout=20,
             ),
             github=providers.github.Config(
-                token="",
+                # env: refs are resolved by the provider, not at load time
+                token="env:SOMETHING_MADE_UP",
                 api_url="https://api.gitlab.com/graphql",
                 runtime=runtime_cfg,
                 request_timeout=20,
@@ -221,229 +220,14 @@ def test_import_results_host(common_host: str, provider_host: str | None, want: 
     assert cfg.providers.nvd.runtime.import_results_host == want
 
 
-class TestApplyEnvOverrides:
-    def test_simple_string_override(self, monkeypatch):
-        @dataclass
-        class SimpleConfig:
-            name: str = "default"
-
-        obj = SimpleConfig()
-        monkeypatch.setenv("TEST_NAME", "from_env")
-        config.apply_env_overrides(obj, prefix="TEST")
-
-        assert obj.name == "from_env"
-
-    def test_bool_true_override(self, monkeypatch):
-        @dataclass
-        class BoolConfig:
-            enabled: bool = False
-
-        obj = BoolConfig()
-        monkeypatch.setenv("TEST_ENABLED", "true")
-        config.apply_env_overrides(obj, prefix="TEST")
-
-        assert obj.enabled is True
-
-    def test_bool_false_override(self, monkeypatch):
-        @dataclass
-        class BoolConfig:
-            enabled: bool = True
-
-        obj = BoolConfig()
-        monkeypatch.setenv("TEST_ENABLED", "false")
-        config.apply_env_overrides(obj, prefix="TEST")
-
-        assert obj.enabled is False
-
-    def test_int_override(self, monkeypatch):
-        @dataclass
-        class IntConfig:
-            count: int = 0
-
-        obj = IntConfig()
-        monkeypatch.setenv("TEST_COUNT", "42")
-        config.apply_env_overrides(obj, prefix="TEST")
-
-        assert obj.count == 42
-
-    def test_float_override(self, monkeypatch):
-        @dataclass
-        class FloatConfig:
-            rate: float = 0.0
-
-        obj = FloatConfig()
-        monkeypatch.setenv("TEST_RATE", "3.14")
-        config.apply_env_overrides(obj, prefix="TEST")
-
-        assert obj.rate == 3.14
-
-    def test_nested_dataclass_override(self, monkeypatch):
-        @dataclass
-        class InnerConfig:
-            value: str = "inner_default"
-            count: int = 0
-
-        @dataclass
-        class OuterConfig:
-            name: str = "outer_default"
-            inner: InnerConfig = field(default_factory=InnerConfig)
-
-        obj = OuterConfig()
-        monkeypatch.setenv("TEST_NAME", "outer_from_env")
-        monkeypatch.setenv("TEST_INNER_VALUE", "inner_from_env")
-        monkeypatch.setenv("TEST_INNER_COUNT", "99")
-        config.apply_env_overrides(obj, prefix="TEST")
-
-        assert obj.name == "outer_from_env"
-        assert obj.inner.value == "inner_from_env"
-        assert obj.inner.count == 99
-
-    def test_deeply_nested_override(self, monkeypatch):
-        @dataclass
-        class Level3:
-            deep: str = "level3_default"
-
-        @dataclass
-        class Level2:
-            level3: Level3 = field(default_factory=Level3)
-
-        @dataclass
-        class Level1:
-            level2: Level2 = field(default_factory=Level2)
-
-        obj = Level1()
-        monkeypatch.setenv("TEST_LEVEL2_LEVEL3_DEEP", "deep_from_env")
-        config.apply_env_overrides(obj, prefix="TEST")
-
-        assert obj.level2.level3.deep == "deep_from_env"
-
-    def test_no_override_without_env_var(self, monkeypatch):
-        monkeypatch.delenv("TEST_NAME", raising=False)
-
-        @dataclass
-        class SimpleConfig:
-            name: str = "default"
-
-        obj = SimpleConfig()
-        config.apply_env_overrides(obj, prefix="TEST")
-
-        assert obj.name == "default"
-
-    def test_overrides_existing_non_default_value(self, monkeypatch):
-        # this is the key behavior: env var should override even if the object
-        # already has a non-default value (e.g., loaded from YAML)
-        @dataclass
-        class SimpleConfig:
-            name: str = "default"
-
-        obj = SimpleConfig(name="from_yaml")
-        monkeypatch.setenv("TEST_NAME", "from_env")
-        config.apply_env_overrides(obj, prefix="TEST")
-
-        assert obj.name == "from_env"
-
-    def test_case_insensitive_bool(self, monkeypatch):
-        @dataclass
-        class BoolConfig:
-            enabled: bool = False
-
-        obj = BoolConfig()
-        monkeypatch.setenv("TEST_ENABLED", "TRUE")
-        config.apply_env_overrides(obj, prefix="TEST")
-
-        assert obj.enabled is True
-
-    def test_non_dataclass_is_noop(self, monkeypatch):
-        # should not raise an error
-        obj = {"key": "value"}
-        monkeypatch.setenv("TEST_KEY", "new_value")
-        config.apply_env_overrides(obj, prefix="TEST")
-
-        assert obj == {"key": "value"}
-
-    @pytest.mark.parametrize(
-        "env_value,expected",
-        [
-            ("true", True),
-            ("TRUE", True),
-            ("True", True),
-            ("yes", True),
-            ("YES", True),
-            ("1", True),
-            ("on", True),
-            ("ON", True),
-            ("false", False),
-            ("FALSE", False),
-            ("no", False),
-            ("0", False),
-            ("off", False),
-            ("anything_else", False),
-        ],
-    )
-    def test_bool_truthy_values(self, monkeypatch, env_value, expected):
-        @dataclass
-        class BoolConfig:
-            enabled: bool = False
-
-        obj = BoolConfig()
-        monkeypatch.setenv("TEST_ENABLED", env_value)
-        config.apply_env_overrides(obj, prefix="TEST")
-
-        assert obj.enabled is expected
-
-    def test_invalid_int_raises_error(self, monkeypatch):
-        @dataclass
-        class IntConfig:
-            count: int = 0
-
-        obj = IntConfig()
-        monkeypatch.setenv("TEST_COUNT", "not_a_number")
-
-        with pytest.raises(ValueError, match="invalid value for TEST_COUNT"):
-            config.apply_env_overrides(obj, prefix="TEST")
-
-    def test_invalid_float_raises_error(self, monkeypatch):
-        @dataclass
-        class FloatConfig:
-            rate: float = 0.0
-
-        obj = FloatConfig()
-        monkeypatch.setenv("TEST_RATE", "not_a_float")
-
-        with pytest.raises(ValueError, match="invalid value for TEST_RATE"):
-            config.apply_env_overrides(obj, prefix="TEST")
-
-    def test_optional_string_override(self, monkeypatch):
-        @dataclass
-        class OptionalConfig:
-            name: Optional[str] = None
-
-        obj = OptionalConfig()
-        monkeypatch.setenv("TEST_NAME", "from_env")
-        config.apply_env_overrides(obj, prefix="TEST")
-
-        assert obj.name == "from_env"
-
-    def test_optional_int_override(self, monkeypatch):
-        @dataclass
-        class OptionalConfig:
-            count: Optional[int] = None
-
-        obj = OptionalConfig()
-        monkeypatch.setenv("TEST_COUNT", "42")
-        config.apply_env_overrides(obj, prefix="TEST")
-
-        assert obj.count == 42
-
-
 def test_env_vars_override_yaml_config(helpers, monkeypatch):
     # this tests the 12-factor config precedence: env vars should win over YAML
     cfg_path = helpers.local_dir("test-fixtures/minimal.yaml")
 
     # the YAML file has log.level = "trace", we override via env var
-    monkeypatch.setenv("VUNNEL_LOG_LEVEL", "WARNING")
+    monkeypatch.setenv("VUNNEL_LOG__LEVEL", "WARNING")
     monkeypatch.setenv("VUNNEL_ROOT", "/env/override/path")
-    monkeypatch.setenv("VUNNEL_LOG_SLIM", "true")
+    monkeypatch.setenv("VUNNEL_LOG__SLIM", "true")
 
     cfg = config.load(path=cfg_path)
 
@@ -451,3 +235,87 @@ def test_env_vars_override_yaml_config(helpers, monkeypatch):
     assert cfg.log.level == "WARNING"
     assert cfg.root == "/env/override/path"
     assert cfg.log.slim is True
+
+
+def _write(tmp_path, content: str) -> str:
+    p = tmp_path / "vunnel.yaml"
+    p.write_text(content)
+    return str(p)
+
+
+def test_partial_nested_yaml_keeps_provider_defaults(tmp_path):
+    # only on_error is set, so the rest of nvd's runtime must keep nvd's own defaults (not RuntimeConfig's)
+    path = _write(tmp_path, "providers:\n  nvd:\n    runtime:\n      on_error:\n        retry_count: 7\n")
+    cfg = config.load(path=path)
+
+    assert cfg.providers.nvd.runtime.on_error.retry_count == 7
+    assert cfg.providers.nvd.runtime.result_store == result.StoreStrategy.SQLITE
+    assert cfg.providers.nvd.runtime.existing_results == result.ResultStatePolicy.KEEP
+
+
+def test_partial_dict_yaml_merges_with_defaults(tmp_path):
+    path = _write(tmp_path, "providers:\n  amazon:\n    security_advisories:\n      42: https://example.com/42.rss\n")
+    cfg = config.load(path=path)
+
+    assert cfg.providers.amazon.security_advisories["42"] == "https://example.com/42.rss"
+    assert cfg.providers.amazon.security_advisories["2023"] == providers.amazon.Config().security_advisories["2023"]
+
+
+def test_common_import_results_from_yaml_propagates(tmp_path):
+    path = _write(
+        tmp_path,
+        "providers:\n  common:\n    user_agent: my-agent\n    import_results:\n      enabled: true\n      host: https://example.com\n",
+    )
+    cfg = config.load(path=path)
+
+    assert cfg.providers.nvd.runtime.import_results_enabled is True
+    assert cfg.providers.nvd.runtime.import_results_host == "https://example.com"
+    assert cfg.providers.nvd.runtime.user_agent == "my-agent"
+
+
+def test_common_import_results_from_env_propagates(monkeypatch):
+    monkeypatch.setenv("VUNNEL_PROVIDERS__COMMON__IMPORT_RESULTS__ENABLED", "true")
+    cfg = config.load(path="/does/not/exist.yaml")
+
+    assert cfg.providers.alpine.runtime.import_results_enabled is True
+
+
+def test_unknown_yaml_key_is_ignored(tmp_path):
+    # grype-db's .vunnel.yaml still sets ubuntu.max_workers, which no longer exists
+    path = _write(tmp_path, "providers:\n  ubuntu:\n    max_workers: 4\n    request_timeout: 9\n")
+    cfg = config.load(path=path)
+
+    assert cfg.providers.ubuntu.request_timeout == 9
+    assert not hasattr(cfg.providers.ubuntu, "max_workers")
+
+
+def test_nested_env_var_beats_yaml(tmp_path, monkeypatch):
+    path = _write(tmp_path, "providers:\n  nvd:\n    request_timeout: 20\n    request_retry_count: 50\n")
+    monkeypatch.setenv("VUNNEL_PROVIDERS__NVD__REQUEST_TIMEOUT", "30")
+    monkeypatch.setenv("VUNNEL_PROVIDERS__NVD__RUNTIME__ON_ERROR__RETRY_COUNT", "8")
+    cfg = config.load(path=path)
+
+    assert cfg.providers.nvd.request_timeout == 30
+    assert cfg.providers.nvd.request_retry_count == 50
+    assert cfg.providers.nvd.runtime.on_error.retry_count == 8
+    assert cfg.providers.nvd.runtime.result_store == result.StoreStrategy.SQLITE
+
+
+def test_invalid_bool_env_value_errors(monkeypatch):
+    monkeypatch.setenv("VUNNEL_PROVIDERS__NVD__OVERRIDES_ENABLED", "nope")
+
+    with pytest.raises(ValidationError, match="providers.nvd.overrides_enabled"):
+        config.load(path="/does/not/exist.yaml")
+
+
+def test_no_path_ignores_local_yaml(tmp_path, monkeypatch):
+    # only load() reads yaml, a bare Application() must not pick up a stray .vunnel.yaml from cwd
+    (tmp_path / ".vunnel.yaml").write_text("root: /from/yaml\n")
+    monkeypatch.chdir(tmp_path)
+
+    assert config.load().root == "/from/yaml"
+    assert config.Application().root == "./data"
+
+
+def test_every_provider_is_configurable():
+    assert set(config.Providers.provider_names()) == {n.replace("-", "_") for n in providers.names()}

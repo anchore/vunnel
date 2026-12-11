@@ -1286,3 +1286,19 @@ class TestPluginOverrideMode:
         registry.register("collision-test", BuiltinCollisionProvider)
         with pytest.raises(KeyError):
             registry.register("collision-test", PluginCollisionProvider)
+
+
+@pytest.mark.parametrize(
+    ("value", "want"),
+    [
+        ("env:VUNNEL_TEST_SECRET", "from-env"),
+        ("env:VUNNEL_TEST_UNSET", ""),
+        ("literal", "literal"),
+        ("", ""),
+        (None, None),
+    ],
+)
+def test_resolve_env_ref(monkeypatch, value, want):
+    monkeypatch.setenv("VUNNEL_TEST_SECRET", "from-env")
+    monkeypatch.delenv("VUNNEL_TEST_UNSET", raising=False)
+    assert provider.resolve_env_ref(value) == want
