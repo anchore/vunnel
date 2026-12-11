@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import math
-import re
 from typing import TYPE_CHECKING, Any
 
 import pydantic_core
@@ -12,13 +11,6 @@ if TYPE_CHECKING:
 # the one place vunnel's JSON options live: reject on read what orjson rejected, and write NaN/Infinity as null,
 # matching what vunnel has always written.
 
-# a number token that could read as inf or NaN: a NaN/Infinity literal, an exponent of 3+ digits, or 200+ integer
-# digits (with a 2-digit exponent a double needs 210+ to overflow). A token only follows the start, ":", "," or "[",
-# and only ends at ",", "]", "}" or the end, so this never misses one. Requiring the end delimiter keeps sha256
-# digests and kernel register dumps inside strings from matching (they hit ~1/3 of RHEL/SLES CSAF bytes without it).
-# A match inside a string only costs the extra check below.
-_SUSPECT_NUMBER = re.compile(rb"(?:\A|[:,\[])\s*-?(?:NaN|Infinity|\d+(?:\.\d+)?[eE]\+?\d{3,}|\d{200}[\d.eE+-]*)(?=\s*(?:[,\]}]|\Z))")
-
 
 def loads(data: bytes | str) -> Any:
     """parse a JSON document. Raises ValueError on invalid JSON, NaN/Infinity, numbers out of double range
@@ -26,7 +18,7 @@ def loads(data: bytes | str) -> Any:
     data = _to_bytes(data)
     obj = pydantic_core.from_json(data, allow_inf_nan=False)  # noqa: TID251
     # allow_inf_nan only rejects the literals: an overflowing number still parses, as inf
-    if _SUSPECT_NUMBER.search(data) and _has_inf(obj):
+    if _has_inf(obj):
         raise ValueError("number out of range for a double")
     return obj
 
@@ -35,10 +27,10 @@ def validate_json[T](adapter: TypeAdapter[T], data: bytes | str) -> T:
     """validate a JSON document straight into the adapter's type, rejecting everything loads rejects."""
     data = _to_bytes(data)
     # adapter.validate_json parses NaN/Infinity/1e400 anywhere: allow_inf_nan=False in a pydantic config only checks
-    # float fields. A document with a suspect token goes through loads first so it fails the same way.
-    # ponytail: full second parse only for suspect documents, which keeps validate_json's memory win for the rest
-    if _SUSPECT_NUMBER.search(data):
-        loads(data)
+    # float fields, so every document goes through loads first and fails the same way. The loads result is dropped
+    # before the adapter runs, so peak memory stays that of one parse.
+    # ponytail: a full extra parse plus walk (~1 ms on a 300 KB CSAF doc), cheaper than any pre-scan in python's re
+    loads(data)
     return adapter.validate_json(data)
 
 
