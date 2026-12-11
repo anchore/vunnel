@@ -606,7 +606,7 @@ def test_fetch_listing_document(mock_requests, tmpdir, dummy_provider):
 
     subject = dummy_provider(populate=False, runtime_cfg=policy)
     mock_requests.return_value.status_code = 200
-    mock_requests.return_value.json.return_value = json.loads(open(listing_path, "r").read())
+    mock_requests.return_value.content = open(listing_path, "rb").read()
 
     doc = subject._fetch_listing_document()
 
@@ -671,7 +671,7 @@ def test_fetch_or_use_results_archive(mock_requests, tmpdir, dummy_provider):
         listing_response = MagicMock()
         listing_response.status_code = 200
         listing_response.raise_for_status.side_effect = None
-        listing_response.json.return_value = json.loads(open(listing_path, "r").read())
+        listing_response.content = open(listing_path, "rb").read()
 
         entry_response = MagicMock()
         entry_response.status_code = 200
@@ -735,7 +735,7 @@ def test_fetch_results_keeps_original_metadata(mock_requests, tmpdir, dummy_prov
         listing_response = MagicMock()
         listing_response.status_code = 200
         listing_response.raise_for_status.side_effect = None
-        listing_response.json.return_value = json.loads(open(listing_path, "r").read())
+        listing_response.content = open(listing_path, "rb").read()
 
         entry_response = MagicMock()
         entry_response.status_code = 200

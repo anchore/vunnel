@@ -9,6 +9,7 @@ import iso8601
 from pydantic import TypeAdapter
 
 from vunnel import schema as schema_def
+from vunnel.utils import jsonio
 
 DB_SUFFIXES = {".tar.gz", ".tar.zst"}
 
@@ -58,6 +59,10 @@ class ListingDocument:
     schema: schema_def.Schema = field(default_factory=schema_def.ProviderListingSchema)
 
     @classmethod
+    def from_json(cls, data: bytes) -> ListingDocument:
+        return jsonio.validate_json(_LISTING_DOCUMENT_ADAPTER, data)
+
+    @classmethod
     def new(cls, provider: str) -> ListingDocument:
         return cls(available={}, provider=provider)
 
@@ -84,7 +89,7 @@ class ListingDocument:
 
 
 # validates remote listing json (e.g. "1" version keys become ints, unknown keys are ignored)
-LISTING_DOCUMENT_ADAPTER = TypeAdapter(ListingDocument)
+_LISTING_DOCUMENT_ADAPTER = TypeAdapter(ListingDocument)
 
 
 def _has_suffix(el: str, suffixes: set[str] | None) -> bool:
