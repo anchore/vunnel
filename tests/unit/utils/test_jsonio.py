@@ -43,6 +43,7 @@ def test_rejects_what_orjson_rejected(parse, doc):
         (b'["NaN", "Infinity", "1e400"]', ["NaN", "Infinity", "1e400"]),
         (b'{"d": "sha256:3e123", "k": "a:1e400"}', {"d": "sha256:3e123", "k": "a:1e400"}),
         (b"[1e308, 1e-400]", [1e308, 0.0]),
+        # not a lookalike: orjson rejected this 401-digit int, jsonio returns it exact (a known difference)
         (b"1" + b"0" * 400, 10**400),
     ],
 )
