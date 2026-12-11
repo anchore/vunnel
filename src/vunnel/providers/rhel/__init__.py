@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Annotated
+
+from pydantic import AfterValidator
 
 from vunnel import provider, result, schema
 from vunnel.utils import timer
@@ -12,6 +14,12 @@ from .parser import Parser
 
 if TYPE_CHECKING:
     import datetime
+
+
+def _check_workers(value: int | str) -> int | str:
+    # resolve at load so a bad value fails there, not when the provider runs (yaml 2.5 arrives as "2.5")
+    resolve_workers(value)
+    return value
 
 
 @dataclass
@@ -31,7 +39,7 @@ class Config:
     # highly concurrent download, so oversubscribe CPUs with 20 http requests / core
     # for this download. Sometimes thousands of changes need to be processed, and each
     # concurrent process is logically.
-    csaf_parallelism: int | str = "20x"
+    csaf_parallelism: Annotated[int | str, AfterValidator(_check_workers)] = "20x"
     full_sync_interval: int = 2  # in days
     skip_namespaces: list[str] = field(default_factory=lambda: ["rhel:3", "rhel:4"])
     # legacy field, kept so existing configs still load. The OVAL source has been removed;

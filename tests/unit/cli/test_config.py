@@ -324,6 +324,21 @@ def test_float_for_int_yaml_value_errors(tmp_path):
         config.load(path=path)
 
 
+@pytest.mark.parametrize("value", ["2.5", "'2.5'", "abc"])
+def test_bad_csaf_parallelism_yaml_value_errors(tmp_path, value):
+    path = _write(tmp_path, f"providers:\n  rhel:\n    csaf_parallelism: {value}\n")
+
+    with pytest.raises(ValidationError, match="providers.rhel.csaf_parallelism"):
+        config.load(path=path)
+
+
+@pytest.mark.parametrize(("value", "expected"), [("8", 8), ("'16'", "16"), ("2.5x", "2.5x"), ("auto", "auto")])
+def test_csaf_parallelism_yaml_values_load(tmp_path, value, expected):
+    path = _write(tmp_path, f"providers:\n  rhel:\n    csaf_parallelism: {value}\n")
+
+    assert config.load(path=path).providers.rhel.csaf_parallelism == expected
+
+
 def test_no_path_ignores_local_yaml(tmp_path, monkeypatch):
     # only load() reads yaml, a bare Application() must not pick up a stray .vunnel.yaml from cwd
     (tmp_path / ".vunnel.yaml").write_text("root: /from/yaml\n")
