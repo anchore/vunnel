@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import math
 from typing import TYPE_CHECKING, Any
 
 import pydantic_core
@@ -8,28 +7,23 @@ import pydantic_core
 if TYPE_CHECKING:
     from pydantic import TypeAdapter
 
-# the one place vunnel's JSON options live: reject on read what orjson rejected, and write NaN/Infinity as null,
+# the one place vunnel's JSON options live: reject NaN/Infinity literals on read, and write NaN/Infinity as null,
 # matching what vunnel has always written.
 
 
 def loads(data: bytes | str) -> Any:
-    """parse a JSON document. Raises ValueError on invalid JSON, NaN/Infinity, numbers out of double range
-    (1e400), invalid UTF-8 and lone surrogates."""
-    data = _to_bytes(data)
-    obj = pydantic_core.from_json(data, allow_inf_nan=False)  # noqa: TID251
-    # allow_inf_nan only rejects the literals: an overflowing number still parses, as inf
-    if _has_inf(obj):
-        raise ValueError("number out of range for a double")
-    return obj
+    """parse a JSON document. Raises ValueError on invalid JSON, NaN/Infinity literals, invalid UTF-8 and lone
+    surrogates. A number out of double range (1e400) parses as inf, which dumps writes as null."""
+    # ponytail: overflow is not rejected (orjson did). A python walk to catch it cost 2-4x the parse.
+    return pydantic_core.from_json(_to_bytes(data), allow_inf_nan=False)  # noqa: TID251
 
 
 def validate_json[T](adapter: TypeAdapter[T], data: bytes | str) -> T:
     """validate a JSON document straight into the adapter's type, rejecting everything loads rejects."""
     data = _to_bytes(data)
-    # adapter.validate_json parses NaN/Infinity/1e400 anywhere: allow_inf_nan=False in a pydantic config only checks
-    # float fields, so every document goes through loads first and fails the same way. The loads result is dropped
-    # before the adapter runs, so peak memory stays that of one parse.
-    # ponytail: a full extra parse plus walk (~1 ms on a 300 KB CSAF doc), cheaper than any pre-scan in python's re
+    # adapter.validate_json accepts NaN/Infinity literals anywhere: allow_inf_nan=False in a pydantic config only
+    # checks float fields, so every document goes through loads first and fails the same way. The loads result is
+    # dropped before the adapter runs, so peak memory stays that of one parse.
     loads(data)
     return adapter.validate_json(data)
 
@@ -44,12 +38,3 @@ def _to_bytes(data: bytes | str) -> bytes:
     # a str with a lone surrogate raises UnicodeEncodeError (a ValueError) here; pydantic_core raises TypeError
     return data.encode() if isinstance(data, str) else data
 
-
-def _has_inf(obj: Any) -> bool:
-    if isinstance(obj, float):
-        return math.isinf(obj)
-    if isinstance(obj, dict):
-        return any(_has_inf(v) for v in obj.values())
-    if isinstance(obj, list):
-        return any(_has_inf(v) for v in obj)
-    return False

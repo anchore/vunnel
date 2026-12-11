@@ -1,4 +1,5 @@
 import dataclasses
+import math
 from typing import Any
 
 import pytest
@@ -9,18 +10,13 @@ from vunnel.utils import jsonio
 
 _ANY = TypeAdapter(Any)
 
-# every input orjson rejected; loads and validate_json must both raise ValueError on each
-ORJSON_REJECTED = [
+# inputs orjson rejected that jsonio still rejects; loads and validate_json must both raise ValueError on each
+REJECTED = [
     pytest.param(b"NaN", id="nan literal"),
     pytest.param(b"[Infinity]", id="infinity literal"),
     pytest.param(b'{"a": -Infinity}', id="negative infinity literal"),
     pytest.param("[NaN]", id="nan literal in str"),
     pytest.param(b'{"version": NaN}', id="nan where a str is expected"),
-    pytest.param(b"1e400", id="overflow"),
-    pytest.param(b"[1, -1e999]", id="negative overflow"),
-    pytest.param(b'{"a": {"b": [1E+400]}}', id="nested overflow"),
-    pytest.param(b"1" + b"0" * 400 + b".0", id="overflow without exponent"),
-    pytest.param(b"[1e4000]", id="overflow with 4-digit exponent"),
     pytest.param(b"\xff", id="invalid utf-8"),
     pytest.param(b'"\xed\xa0\x80"', id="lone surrogate in bytes"),
     pytest.param(b'"\\ud800"', id="escaped lone surrogate"),
@@ -31,11 +27,28 @@ ORJSON_REJECTED = [
 ]
 
 
-@pytest.mark.parametrize("doc", ORJSON_REJECTED)
+@pytest.mark.parametrize("doc", REJECTED)
 @pytest.mark.parametrize("parse", [jsonio.loads, lambda d: jsonio.validate_json(_ANY, d)], ids=["loads", "validate_json"])
-def test_rejects_what_orjson_rejected(parse, doc):
+def test_rejects(parse, doc):
     with pytest.raises(ValueError):
         parse(doc)
+
+
+@pytest.mark.parametrize(
+    ("doc", "expected"),
+    [
+        pytest.param(b"[1e400]", [math.inf], id="overflow"),
+        pytest.param(b"[1, -1e999]", [1, -math.inf], id="negative overflow"),
+        pytest.param(b'{"a": {"b": [1E+400]}}', {"a": {"b": [math.inf]}}, id="nested overflow"),
+        pytest.param(b"[1" + b"0" * 400 + b".0]", [math.inf], id="overflow without exponent"),
+    ],
+)
+@pytest.mark.parametrize("parse", [jsonio.loads, lambda d: jsonio.validate_json(_ANY, d)], ids=["loads", "validate_json"])
+def test_overflow_parses_as_inf_and_dumps_as_null(parse, doc, expected):
+    # a known difference: orjson rejected these. Checking for them cost 2-4x the parse, so they parse as inf
+    got = parse(doc)
+    assert got == expected
+    assert b"null" in jsonio.dumps(got)
 
 
 @pytest.mark.parametrize(

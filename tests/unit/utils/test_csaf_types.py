@@ -70,11 +70,22 @@ def test_nan_rejected():
         CSAFDoc.from_json(DOC.replace(b"SCORE", b"NaN"))
 
 
-@pytest.mark.parametrize("version", [b"NaN", b"1e400"])
-def test_non_finite_number_in_str_field_rejected(version):
-    # coerce_numbers_to_str would read these as "NaN" / "inf"; jsonio rejects them at parse time like orjson did
+def test_nan_in_str_field_rejected():
+    # coerce_numbers_to_str would read this as "NaN"; jsonio rejects the literal at parse time like orjson did
     with pytest.raises(ValueError):
-        CSAFDoc.from_json(DOC.replace(b"SCORE", b"7").replace(b'"version": 3.1', b'"version": ' + version))
+        CSAFDoc.from_json(DOC.replace(b"SCORE", b"7").replace(b'"version": 3.1', b'"version": NaN'))
+
+
+def test_overflow_in_float_field_rejected():
+    # the adapter's allow_inf_nan=False rejects inf in a float field
+    with pytest.raises(ValueError):
+        CSAFDoc.from_json(DOC.replace(b"SCORE", b"1e400"))
+
+
+def test_overflow_in_str_field_reads_as_inf():
+    # a known difference: orjson rejected this; coerce_numbers_to_str now reads it as "inf"
+    doc = CSAFDoc.from_json(DOC.replace(b"SCORE", b"7").replace(b'"version": 3.1', b'"version": 1e400'))
+    assert doc.vulnerabilities[0].scores[0].cvss_v3.version == "inf"
 
 
 @pytest.mark.parametrize(

@@ -330,7 +330,7 @@ class CSAFDoc:
 
     @classmethod
     def from_json(cls, data: bytes | str) -> "CSAFDoc":
-        # jsonio also rejects NaN/Infinity/1e400 outside float fields, which the config above does not
+        # jsonio also rejects NaN/Infinity literals outside float fields, which the config above does not
         return jsonio.validate_json(_CSAF_ADAPTER, data)
 
     def to_dict(self) -> dict[str, Any]:
