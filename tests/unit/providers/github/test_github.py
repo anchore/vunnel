@@ -796,3 +796,11 @@ def test_provider_writes_repo_advisories(helpers, fake_get_query, fake_repo_advi
 
 def test_default_config_includes_ruby():
     assert parser.RepoAdvisorySource(repo="ruby/ruby", ecosystem="binary", package="ruby") in Config().repos
+
+
+def test_token_resolved_from_env(monkeypatch, tmpdir):
+    # the default config holds the "env:GITHUB_TOKEN" ref; the provider resolves it for the parser
+    monkeypatch.setenv("GITHUB_TOKEN", "secret")
+    p = Provider(root=str(tmpdir), config=Config())
+    assert p.config.token == "env:GITHUB_TOKEN"
+    assert p.parser.token == "secret"
