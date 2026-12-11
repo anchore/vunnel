@@ -323,8 +323,9 @@ class CSAFDoc:
     # pydantic applies this to every nested dataclass that has no config of its own (all of them):
     # reject NaN/Infinity in the CVSS scores like orjson did, and keep mashumaro's leniency of
     # accepting a JSON number in a str field (e.g. CVSS `"version": 3.1`). The config only takes
-    # effect through _CSAF_ADAPTER, so parse with from_json and dump with to_dict only (jsonio.dumps
-    # on a CSAFDoc would write the ProductTree caches and snake_case CVSS keys).
+    # effect through _CSAF_ADAPTER, so parse with from_json. Dump with to_dict only: jsonio.dumps
+    # (pydantic_core.to_json) ignores Field aliases, so CVSS keys come out snake_case, and it
+    # includes the init=False ProductTree caches.
     __pydantic_config__ = ConfigDict(allow_inf_nan=False, coerce_numbers_to_str=True)
 
     @classmethod
