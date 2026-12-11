@@ -22,7 +22,7 @@ def loads(data: bytes | str) -> Any:
     """parse a JSON document. Raises ValueError on invalid JSON, NaN/Infinity, numbers out of double range
     (1e400), invalid UTF-8 and lone surrogates."""
     data = _to_bytes(data)
-    obj = pydantic_core.from_json(data, allow_inf_nan=False)
+    obj = pydantic_core.from_json(data, allow_inf_nan=False)  # noqa: TID251
     # allow_inf_nan only rejects the literals: an overflowing number still parses, as inf
     if _SUSPECT_NUMBER.search(data) and _has_inf(obj):
         raise ValueError("number out of range for a double")
@@ -43,7 +43,7 @@ def validate_json[T](adapter: TypeAdapter[T], data: bytes | str) -> T:
 def dumps(obj: Any, indent: bool = False) -> bytes:
     """serialize obj to compact UTF-8 JSON bytes (2-space indented when indent=True). Dataclasses serialize
     as their declared fields only."""
-    return pydantic_core.to_json(obj, indent=2 if indent else None, inf_nan_mode="null")
+    return pydantic_core.to_json(obj, indent=2 if indent else None, inf_nan_mode="null")  # noqa: TID251
 
 
 def _to_bytes(data: bytes | str) -> bytes:

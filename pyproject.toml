@@ -195,9 +195,6 @@ select = [
   "YTT", # flake8-2020
 ]
 
-[tool.ruff.lint.per-file-ignores]
-"src/vunnel/utils/jsonio.py" = ["TID251"]
-
 [tool.ruff.lint.flake8-tidy-imports.banned-api]
 "orjson".msg = "Use vunnel.utils.jsonio instead"
 "pydantic_core.from_json".msg = "Use vunnel.utils.jsonio.loads instead"
