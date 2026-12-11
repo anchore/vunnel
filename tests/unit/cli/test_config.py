@@ -326,3 +326,16 @@ def test_no_path_ignores_local_yaml(tmp_path, monkeypatch):
 
 def test_every_provider_is_configurable():
     assert set(config.Providers.provider_names()) == {n.replace("-", "_") for n in providers.names()}
+
+
+def test_legacy_single_underscore_env_is_ignored_with_warning(monkeypatch, caplog):
+    monkeypatch.setenv("VUNNEL_PROVIDERS_NVD_REQUEST_TIMEOUT", "5")
+    monkeypatch.setenv("VUNNEL_ROOT", "/from/env")
+
+    cfg = config.load(path="/does/not/exist.yaml")
+
+    assert cfg.providers.nvd.request_timeout == providers.nvd.Config().request_timeout
+    assert cfg.root == "/from/env"
+    warned = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
+    assert len(warned) == 1
+    assert "VUNNEL_PROVIDERS_NVD_REQUEST_TIMEOUT" in warned[0]
