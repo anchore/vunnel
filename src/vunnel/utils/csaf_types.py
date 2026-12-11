@@ -341,4 +341,4 @@ _CSAF_ADAPTER: TypeAdapter[CSAFDoc] = TypeAdapter(CSAFDoc)
 
 def from_path(path: str) -> CSAFDoc:
     with open(path, "rb") as fh:
-        return _CSAF_ADAPTER.validate_json(fh.read())
+        return CSAFDoc.from_json(fh.read())
