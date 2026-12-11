@@ -345,6 +345,7 @@ def test_legacy_single_underscore_env_is_ignored_with_warning(monkeypatch, caplo
     assert cfg.root == "/from/env"
     assert cfg.log.level == "DEBUG"
     warned = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
+    assert len(warned) == 1
     assert any("VUNNEL_PROVIDERS_NVD_REQUEST_TIMEOUT" in w for w in warned)
     # top-level fields are read, so they must not be reported as ignored
     assert not any("VUNNEL_ROOT:" in w or "VUNNEL_LOG:" in w for w in warned)
