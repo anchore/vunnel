@@ -24,7 +24,6 @@ dependencies = [
     "importlib-metadata>=7.0.1,<11.0.0",
     "xsdata[cli,lxml,soap]>=26.1,<28.0",
     "pytest-snapshot<1.0.0,>=0.9.0",
-    "mashumaro<4.0,>=3.10",
     "iso8601<3.0.0,>=2.1.0",
     "zstandard>=0.22,<0.26",
     "packageurl-python<1.0.0,>=0.16.0",
