@@ -30,6 +30,16 @@ def simple_mock(mocker):
 
 
 class TestAPI:
+    def test_cve_page_with_invalid_utf8(self, mocker):
+        # main parsed requests' `.text`, which replaces a bad byte with U+FFFD instead of failing the run
+        subject = api.NvdAPI(api_key="secret", timeout=1)
+        page = b'{"totalResults": 1, "resultsPerPage": 2000, "vulnerabilities": [{"test": "caf\xe9"}]}'
+        mocker.patch.object(http, "get", side_effect=[mocker.Mock(status_code=200, content=page)])
+
+        vulnerabilities = list(subject.cve("CVE-2020-0000"))
+
+        assert vulnerabilities[0]["vulnerabilities"] == [{"test": "caf\ufffd"}]
+
     def test_cve_no_api_key(self, simple_mock, mocker):
         mock, responses, subject = simple_mock
         subject.api_key = None

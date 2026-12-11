@@ -14,6 +14,15 @@ if TYPE_CHECKING:
     import requests
 
 
+def _loads_page(content: bytes) -> Any:
+    # main parsed requests' `.text`, which replaces invalid UTF-8 with U+FFFD. Keep that for NVD pages so one
+    # bad byte doesn't fail the run (jsonio itself rejects invalid UTF-8).
+    try:
+        return jsonio.loads(content)
+    except ValueError:
+        return jsonio.loads(content.decode("utf-8", errors="replace"))
+
+
 class NvdAPI:
     _cve_api_url_: str = "https://services.nvd.nist.gov/rest/json/cves/2.0"
     _cve_history_api_url_: str = "https://services.nvd.nist.gov/rest/json/cvehistory/2.0"
@@ -118,7 +127,7 @@ class NvdAPI:
 
         response = self._request(url, parameters, headers)
 
-        payload = jsonio.loads(response.content)
+        payload = _loads_page(response.content)
         if "message" in payload:
             raise RuntimeError(f"API error: {payload['message']}")
 
@@ -141,7 +150,7 @@ class NvdAPI:
 
             response = self._request(self._cve_api_url_, parameters, headers)
 
-            yield jsonio.loads(response.content)
+            yield _loads_page(response.content)
 
             index += results_per_page
 
