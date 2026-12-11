@@ -304,8 +304,10 @@ def test_nested_env_var_beats_yaml(tmp_path, monkeypatch):
 def test_invalid_bool_env_value_errors(monkeypatch):
     monkeypatch.setenv("VUNNEL_PROVIDERS__NVD__OVERRIDES_ENABLED", "nope")
 
-    with pytest.raises(ValidationError, match="providers.nvd.overrides_enabled"):
+    with pytest.raises(ValidationError, match="providers.nvd.overrides_enabled") as err:
         config.load(path="/does/not/exist.yaml")
+    # the rejected value is not echoed (it could be a secret)
+    assert "nope" not in str(err.value)
 
 
 def test_no_path_ignores_local_yaml(tmp_path, monkeypatch):

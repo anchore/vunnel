@@ -126,6 +126,8 @@ class Application(BaseSettings):
         coerce_numbers_to_str=True,
         # yaml and env are deep-merged onto the full default tree, so a partial nvd.runtime keeps nvd's own defaults
         nested_model_default_partial_update=True,
+        # a validation error names the field but not its value, which may be a secret
+        hide_input_in_errors=True,
     )
 
     root: str = "./data"
