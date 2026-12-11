@@ -5,7 +5,6 @@ import shutil
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
-from vunnel.utils import jsonio
 import pytest
 import requests
 from vunnel import result, schema
