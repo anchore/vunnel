@@ -22,6 +22,10 @@ class TestCvssToSeverity:
     def test_non_finite_score(self):
         assert cvss_to_severity(float("inf")) == "Unknown"
         assert cvss_to_severity(float("-inf")) == "Unknown"
+        assert cvss_to_severity(float("nan")) == "Unknown"
+        assert cvss_to_severity(10**400) == "Unknown"
+        assert cvss_to_severity(-0.1) == "Unknown"
+        assert cvss_to_severity(10.1) == "Unknown"
 
     def test_critical(self):
         assert cvss_to_severity(9.0) == "Critical"

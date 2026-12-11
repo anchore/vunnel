@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import math
 import os
 import re
 import shlex
@@ -49,8 +48,9 @@ class AdvisoryInfo:
 
 # Map CVSS scores to severity levels
 def cvss_to_severity(score: float | None) -> str:
-    # an out-of-range score in the feed (1e400) parses as inf, which is no real score
-    if score is None or not math.isfinite(score):
+    # cvss scores are 0 to 10; anything else (inf from 1e400, nan, a huge int, a negative) is no real score.
+    # The chained compare works on int and float without a float conversion that could overflow
+    if score is None or not 0 <= score <= 10:
         return "Unknown"
     if score >= 9.0:
         return "Critical"
