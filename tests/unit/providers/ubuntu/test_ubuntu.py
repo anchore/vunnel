@@ -921,8 +921,31 @@ class TestFixedInRules:
                 "Version": "3.0.2-0ubuntu1.8",
                 "VendorAdvisory": {"NoAdvisory": False},
                 "Available": None,
+                "Arch": "src",
             },
         ]
+
+    @pytest.mark.parametrize(
+        ("state", "namespace"),
+        [
+            (PackageState(package="openssl", ecosystem="Ubuntu:22.04:LTS", fixed=["3.0.2-0ubuntu1.8"]), "ubuntu:22.04"),
+            (PackageState(package="openssl", ecosystem="Ubuntu:22.04:LTS", wont_fix=True), "ubuntu:22.04"),
+            (PackageState(package="openssl", ecosystem="Ubuntu:22.04:LTS"), "ubuntu:22.04"),
+            (PackageState(package="samba", ecosystem="Ubuntu:Pro:22.04:LTS", fixed=["2:4.15.13+esm1"]), "ubuntu:22.04+esm"),
+        ],
+    )
+    def test_an_affected_entry_is_scoped_to_the_source_package(self, state, namespace):
+        out = fixed_in_for(state, namespace)
+        assert out
+        assert all(entry["Arch"] == "src" for entry in out)
+
+    def test_a_clearance_has_no_architecture(self):
+        # grype releases before architecture-aware matching ignore the
+        # architecture, so an arch-scoped unaffected entry would suppress the
+        # vulnerability on every architecture
+        state = PackageState(package="openssl", ecosystem="Ubuntu:22.04:LTS")
+        state.clear()
+        assert "Arch" not in fixed_in_for(state, "ubuntu:22.04")[0]
 
     def test_a_fix_version_carries_its_date_when_one_was_found(self):
         state = PackageState(
@@ -2274,3 +2297,19 @@ class TestProviderUpdate:
 
         assert ws.result_schemas_valid(require_entries=True)
         ws.assert_result_snapshots()
+
+        # every affected entry, from the OSV path and from the legacy
+        # normalized-cve-data path, is scoped to the source package; no
+        # not-affected entry carries an architecture
+        affected = unaffected = 0
+        for result_file in ws.result_files():
+            with open(result_file, "rb") as f:
+                fixed_in = orjson.loads(f.read())["item"]["Vulnerability"]["FixedIn"]
+            for entry in fixed_in:
+                if entry["Version"] == "0":
+                    assert "Arch" not in entry, entry
+                    unaffected += 1
+                else:
+                    assert entry["Arch"] == "src", entry
+                    affected += 1
+        assert affected and unaffected

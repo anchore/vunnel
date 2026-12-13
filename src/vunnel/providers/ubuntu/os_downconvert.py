@@ -14,6 +14,14 @@ The encoding, for one source package on one namespace:
   no fix, won't fix                → FixedIn.Version="None", VendorAdvisory.NoAdvisory=True
   no fix, not stated as won't fix  → FixedIn.Version="None", VendorAdvisory.NoAdvisory=False
 
+Every FixedIn that says the package is affected (a fix version or "None")
+carries FixedIn.Arch="src": the record is about the source package, and an
+architecture-aware consumer then matches it only through the source a binary is
+built from, not a binary that happens to share the source's name. The
+not-affected "0" entry carries no Arch: a consumer that predates
+architecture-aware matching ignores it, and would let an arch-scoped unaffected
+record suppress the vulnerability on every architecture.
+
   upstream CVE          → Vulnerability.Name    (Canonical's `UBUNTU-CVE-*` is internal)
   severity[type=Ubuntu] → Vulnerability.Severity (Negligible/Low/Medium/High/Critical, or Unknown)
 
@@ -41,6 +49,8 @@ if TYPE_CHECKING:
     from collections.abc import Iterable
 
 _UBUNTU_PKG_VERSION_FORMAT = "dpkg"
+# The architecture of an affected FixedIn: records are keyed by source package.
+SOURCE_PACKAGE_ARCH = "src"
 _UBUNTU_CVE_URL = "https://ubuntu.com/security/{}"
 
 _BASE_ECO_RE = re.compile(r"^Ubuntu:(\d+\.\d+)(?::LTS)?$")
@@ -257,6 +267,7 @@ def fixed_in_for(state: PackageState, namespace: str) -> list[dict[str, Any]]:
                 "Version": version,
                 "VendorAdvisory": {"NoAdvisory": False},
                 "Available": state.available.get(version),
+                "Arch": SOURCE_PACKAGE_ARCH,
             }
             for version in state.fixed
         ]
@@ -271,6 +282,7 @@ def fixed_in_for(state: PackageState, namespace: str) -> list[dict[str, Any]]:
             "Version": "None",
             "VendorAdvisory": {"NoAdvisory": state.wont_fix},
             "Available": None,
+            "Arch": SOURCE_PACKAGE_ARCH,
         },
     ]
 
