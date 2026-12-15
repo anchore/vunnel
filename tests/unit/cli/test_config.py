@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from dataclasses import fields, is_dataclass
+
 import pytest
 from pydantic import ValidationError
 from vunnel import provider, providers, result
@@ -356,3 +358,19 @@ def test_double_underscore_env_is_not_read(monkeypatch):
     cfg = config.load(path="/does/not/exist.yaml")
 
     assert cfg.providers.nvd.request_timeout == providers.nvd.Config().request_timeout
+
+
+def test_env_var_names_are_unique():
+    # names are joined with "_", which field names also contain, so two paths could collide on one env var
+    def walk(prefix, items):
+        for name, value in items:
+            env_name = f"{prefix}_{name}".upper()
+            if is_dataclass(value):
+                yield from walk(env_name, ((f.name, getattr(value, f.name)) for f in fields(value)))
+            elif not isinstance(value, (list, dict)):
+                yield env_name
+
+    names = list(walk("VUNNEL", ((n, i.default) for n, i in config.Application.model_fields.items())))
+    dupes = {n for n in names if names.count(n) > 1}
+
+    assert not dupes
