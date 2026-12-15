@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import os
-
 import pytest
 from pydantic import ValidationError
 from vunnel import provider, providers, result
@@ -227,9 +225,9 @@ def test_env_vars_override_yaml_config(helpers, monkeypatch):
     cfg_path = helpers.local_dir("test-fixtures/minimal.yaml")
 
     # the YAML file has log.level = "trace", we override via env var
-    monkeypatch.setenv("VUNNEL_LOG__LEVEL", "WARNING")
+    monkeypatch.setenv("VUNNEL_LOG_LEVEL", "WARNING")
     monkeypatch.setenv("VUNNEL_ROOT", "/env/override/path")
-    monkeypatch.setenv("VUNNEL_LOG__SLIM", "true")
+    monkeypatch.setenv("VUNNEL_LOG_SLIM", "true")
 
     cfg = config.load(path=cfg_path)
 
@@ -276,9 +274,9 @@ def test_common_import_results_from_yaml_propagates(tmp_path):
 
 
 def test_common_import_results_from_env_propagates(monkeypatch):
-    monkeypatch.setenv("VUNNEL_PROVIDERS__COMMON__IMPORT_RESULTS__ENABLED", "true")
-    monkeypatch.setenv("VUNNEL_PROVIDERS__COMMON__IMPORT_RESULTS__SKIP_NEWER_ARCHIVE_CHECK", "true")
-    monkeypatch.setenv("VUNNEL_PROVIDERS__NVD__RUNTIME__SKIP_NEWER_ARCHIVE_CHECK", "false")
+    monkeypatch.setenv("VUNNEL_PROVIDERS_COMMON_IMPORT_RESULTS_ENABLED", "true")
+    monkeypatch.setenv("VUNNEL_PROVIDERS_COMMON_IMPORT_RESULTS_SKIP_NEWER_ARCHIVE_CHECK", "true")
+    monkeypatch.setenv("VUNNEL_PROVIDERS_NVD_RUNTIME_SKIP_NEWER_ARCHIVE_CHECK", "false")
     cfg = config.load(path="/does/not/exist.yaml")
 
     assert cfg.providers.alpine.runtime.import_results_enabled is True
@@ -298,8 +296,8 @@ def test_unknown_yaml_key_is_ignored(tmp_path):
 
 def test_nested_env_var_beats_yaml(tmp_path, monkeypatch):
     path = _write(tmp_path, "providers:\n  nvd:\n    request_timeout: 20\n    request_retry_count: 50\n")
-    monkeypatch.setenv("VUNNEL_PROVIDERS__NVD__REQUEST_TIMEOUT", "30")
-    monkeypatch.setenv("VUNNEL_PROVIDERS__NVD__RUNTIME__ON_ERROR__RETRY_COUNT", "8")
+    monkeypatch.setenv("VUNNEL_PROVIDERS_NVD_REQUEST_TIMEOUT", "30")
+    monkeypatch.setenv("VUNNEL_PROVIDERS_NVD_RUNTIME_ON_ERROR_RETRY_COUNT", "8")
     cfg = config.load(path=path)
 
     assert cfg.providers.nvd.request_timeout == 30
@@ -309,7 +307,7 @@ def test_nested_env_var_beats_yaml(tmp_path, monkeypatch):
 
 
 def test_invalid_bool_env_value_errors(monkeypatch):
-    monkeypatch.setenv("VUNNEL_PROVIDERS__NVD__OVERRIDES_ENABLED", "nope")
+    monkeypatch.setenv("VUNNEL_PROVIDERS_NVD_OVERRIDES_ENABLED", "nope")
 
     with pytest.raises(ValidationError, match="providers.nvd.overrides_enabled") as err:
         config.load(path="/does/not/exist.yaml")
@@ -352,22 +350,9 @@ def test_every_provider_is_configurable():
     assert set(config.Providers.provider_names()) == {n.replace("-", "_") for n in providers.names()}
 
 
-def test_legacy_single_underscore_env_is_ignored_with_warning(monkeypatch, caplog):
-    # a developer's own VUNNEL_* exports would change what load() reads and warns about
-    for name in list(os.environ):
-        if name.upper().startswith("VUNNEL_"):
-            monkeypatch.delenv(name)
-    monkeypatch.setenv("VUNNEL_PROVIDERS_NVD_REQUEST_TIMEOUT", "5")
-    monkeypatch.setenv("VUNNEL_ROOT", "/from/env")
-    monkeypatch.setenv("VUNNEL_LOG", '{"level": "DEBUG"}')
-
+def test_double_underscore_env_is_not_read(monkeypatch):
+    # only main's single "_" names are config; "__" was never a released form
+    monkeypatch.setenv("VUNNEL_PROVIDERS__NVD__REQUEST_TIMEOUT", "5")
     cfg = config.load(path="/does/not/exist.yaml")
 
     assert cfg.providers.nvd.request_timeout == providers.nvd.Config().request_timeout
-    assert cfg.root == "/from/env"
-    assert cfg.log.level == "DEBUG"
-    warned = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
-    assert len(warned) == 1
-    assert any("VUNNEL_PROVIDERS_NVD_REQUEST_TIMEOUT" in w for w in warned)
-    # top-level fields are read, so they must not be reported as ignored
-    assert not any("VUNNEL_ROOT:" in w or "VUNNEL_LOG:" in w for w in warned)

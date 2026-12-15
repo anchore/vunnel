@@ -110,7 +110,7 @@ def run_provider(cfg: config.Application, provider_name: str, skip_download: boo
     logging.info(f"running {provider_name} provider in {cfg.root}")
     config = cfg.providers.get(provider_name)
     # technically config has type Any | None, so double check to appease mypy
-    # only override when explicitly passed; otherwise the env var (e.g. VUNNEL_PROVIDERS__<X>__RUNTIME__SKIP_DOWNLOAD)
+    # only override when explicitly passed; otherwise the env var (e.g. VUNNEL_PROVIDERS_<X>_RUNTIME_SKIP_DOWNLOAD)
     # or yaml value takes effect
     if skip_download is not None and config and config.runtime and hasattr(config.runtime, "skip_download"):
         config.runtime.skip_download = skip_download

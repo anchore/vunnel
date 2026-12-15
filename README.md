@@ -147,17 +147,14 @@ providers:
 
 Use `vunnel config` to get a better idea of all of the possible configuration options.
 
-Config values (other than whole lists and dicts) can also be set with environment variables, which take precedence over
-the config file. The name is
-`VUNNEL_` followed by the config path with each level joined by `__` (double underscore). Set one dict key with one
-more `__` level:
+Config values (other than lists and dicts) can also be set with environment variables, which take precedence over
+the config file. The name is `VUNNEL_` followed by the config path with each level joined by `_`:
 
 ```
 VUNNEL_ROOT=./processed-data
-VUNNEL_LOG__LEVEL=trace
-VUNNEL_PROVIDERS__WOLFI__REQUEST_TIMEOUT=125
-VUNNEL_PROVIDERS__WOLFI__RUNTIME__ON_ERROR__RETRY_COUNT=3
-VUNNEL_PROVIDERS__CHAINGUARD_LIBRARIES__VERSION_MARKERS__NPM=null   # one dict key; null removes it
+VUNNEL_LOG_LEVEL=trace
+VUNNEL_PROVIDERS_WOLFI_REQUEST_TIMEOUT=125
+VUNNEL_PROVIDERS_WOLFI_RUNTIME_ON_ERROR_RETRY_COUNT=3
 ```
 
 Secrets are read from the environment when the provider runs: the NVD provider reads `NVD_API_KEY` and the GitHub

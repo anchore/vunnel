@@ -22,9 +22,9 @@ class Config:
         ),
     )
     request_timeout: int = 125
-    # Override with VUNNEL_PROVIDERS__WOLFI__SECDB_URL
+    # Override with VUNNEL_PROVIDERS_WOLFI_SECDB_URL
     secdb_url: str = "https://packages.wolfi.dev/os/security.json"
-    # Override with VUNNEL_PROVIDERS__WOLFI__ENABLE
+    # Override with VUNNEL_PROVIDERS_WOLFI_ENABLE
     # Enable allows us to switch to an OSV feed in the future if/when one becomes available
     enable: bool = True
 

@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 import os
 from contextvars import ContextVar
-from dataclasses import dataclass, field, fields
+from dataclasses import dataclass, field, fields, is_dataclass
 from typing import TYPE_CHECKING, Any
 
 from pydantic import model_validator
@@ -12,7 +12,7 @@ from pydantic_settings import BaseSettings, PydanticBaseSettingsSource, Settings
 from vunnel import provider, providers
 
 if TYPE_CHECKING:
-    from collections.abc import Generator
+    from collections.abc import Generator, Iterable
 
 logger = logging.getLogger(__name__)
 
@@ -114,16 +114,11 @@ class Log:
 class Application(BaseSettings):
     """
     Values come from (highest precedence first): init kwargs, VUNNEL_* env vars, the yaml file passed to load(),
-    then defaults. Env var names are VUNNEL_ + the field path joined with "__", for example
-    VUNNEL_LOG__LEVEL or VUNNEL_PROVIDERS__NVD__RUNTIME__ON_ERROR__RETRY_COUNT. A dict key is one more level, and
-    "null" sets None. Whole lists and dicts can't be set from env (provider configs are stdlib dataclasses, which
-    pydantic-settings doesn't descend into for JSON decoding); set one dict key with one more "__" level instead.
+    then defaults. Env var names are VUNNEL_ + the field path joined with "_", for example VUNNEL_LOG_LEVEL or
+    VUNNEL_PROVIDERS_NVD_RUNTIME_ON_ERROR_RETRY_COUNT. Lists and dicts can't be set from env.
     """
 
     model_config = SettingsConfigDict(
-        env_prefix="VUNNEL_",
-        env_nested_delimiter="__",
-        env_parse_none_str="null",
         # unknown keys are ignored (e.g. grype-db's .vunnel.yaml still sets providers.ubuntu.max_workers)
         extra="ignore",
         # yaml numbers in str fields (e.g. allow_versions: [13]) stay valid
@@ -144,12 +139,12 @@ class Application(BaseSettings):
         cls,
         settings_cls: type[BaseSettings],
         init_settings: PydanticBaseSettingsSource,
-        env_settings: PydanticBaseSettingsSource,
+        env_settings: PydanticBaseSettingsSource,  # noqa: ARG003
         dotenv_settings: PydanticBaseSettingsSource,  # noqa: ARG003
         file_secret_settings: PydanticBaseSettingsSource,  # noqa: ARG003
     ) -> tuple[PydanticBaseSettingsSource, ...]:
         # no dotenv or secrets dir: only kwargs, VUNNEL_* env and the yaml file
-        return init_settings, env_settings, YamlConfigSettingsSource(settings_cls, yaml_file=_config_path.get())
+        return init_settings, _EnvSource(settings_cls), YamlConfigSettingsSource(settings_cls, yaml_file=_config_path.get())
 
     @model_validator(mode="after")
     def _propagate_common(self) -> Application:
@@ -173,23 +168,35 @@ class Application(BaseSettings):
         return self
 
 
-def _warn_legacy_env() -> None:
-    # nested env names moved from "_" to "__" (VUNNEL_LOG_LEVEL is now VUNNEL_LOG__LEVEL). The old names are
-    # not read (no compatibility shim), so say they are ignored rather than dropping them silently. A top-level
-    # field name is still read (VUNNEL_LOG takes a JSON object), and VUNNEL_PLUGIN_OVERRIDE_MODE isn't config.
-    read = {f"VUNNEL_{f.upper()}" for f in Application.model_fields} | {"VUNNEL_PLUGIN_OVERRIDE_MODE"}
-    for name in os.environ:
-        upper = name.upper()
-        if upper.startswith("VUNNEL_") and "__" not in upper and upper not in read:
-            logger.warning(
-                "ignoring env var %s: nested config env vars join each level with '__' "
-                "(for example VUNNEL_LOG__LEVEL or VUNNEL_PROVIDERS__NVD__REQUEST_TIMEOUT)",
-                name,
-            )
+class _EnvSource(PydanticBaseSettingsSource):
+    """
+    Reads VUNNEL_ + the field path joined with "_" (VUNNEL_PROVIDERS_NVD_REQUEST_TIMEOUT). pydantic-settings can't
+    split these names itself since field names contain "_" too, so the names are derived from the default config
+    tree instead, the same way vunnel did before pydantic-settings.
+    """
+
+    def get_field_value(self, field: Any, field_name: str) -> tuple[Any, str, bool]:
+        # unused: __call__ builds the whole tree
+        return None, field_name, False
+
+    def __call__(self) -> dict[str, Any]:
+        return _env_values("VUNNEL", ((name, info.default) for name, info in self.settings_cls.model_fields.items()))
+
+
+def _env_values(prefix: str, items: Iterable[tuple[str, Any]]) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    for name, value in items:
+        env_name = f"{prefix}_{name}".upper()
+        if is_dataclass(value):
+            nested = _env_values(env_name, ((f.name, getattr(value, f.name)) for f in fields(value)))
+            if nested:
+                out[name] = nested
+        elif not isinstance(value, (list, dict)) and env_name in os.environ:
+            out[name] = os.environ[env_name]
+    return out
 
 
 def load(path: str = ".vunnel.yaml") -> Application:
-    _warn_legacy_env()
     # a missing or empty file means defaults (plus env)
     token = _config_path.set(path)
     try:
