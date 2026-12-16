@@ -6,9 +6,8 @@ import tarfile
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-import orjson
-
 from vunnel.utils import http_wrapper as http
+from vunnel.utils import jsonio
 
 if TYPE_CHECKING:
     import logging
@@ -138,13 +137,13 @@ class SLESCSAFAdvisoryClient:
 
     def _load(self, raw: bytes, name: str) -> dict[str, Any] | None:
         try:
-            return orjson.loads(raw)
+            return jsonio.loads(raw)
         except Exception:  # noqa: S110
             pass
         try:
             # ~185 documents carry latin-1 bytes in prose while declaring UTF-8; every
             # field this index reads (dates, CVE ids, product ids) is ASCII anyway.
-            return orjson.loads(raw.decode("utf-8", errors="replace"))
+            return jsonio.loads(raw.decode("utf-8", errors="replace"))
         except Exception:
             self.logger.warning(f"failed to parse CSAF advisory doc {name!r}, skipping")
             return None

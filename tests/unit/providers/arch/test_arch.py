@@ -3,7 +3,7 @@ from __future__ import annotations
 import os
 from unittest.mock import MagicMock, patch
 
-import orjson
+from vunnel.utils import jsonio
 import pytest
 
 from vunnel import result
@@ -25,7 +25,7 @@ def _load_test_fixture():
         "test-fixtures/input/arch-advisories/all.json",
     )
     with open(fixture_path, "rb") as f:
-        return orjson.loads(f.read())
+        return jsonio.loads(f.read())
 
 
 @pytest.fixture

@@ -13,7 +13,6 @@ import uuid
 from unittest import mock
 
 import jsonschema
-import orjson
 import pytest
 import sqlalchemy as db
 from sqlalchemy.pool import NullPool
@@ -261,7 +260,7 @@ class WorkspaceHelper:
             # protection against test configuration not swapping to the flat file store strategy
             assert result_file.endswith(".json")
 
-            with open(result_file) as f:
+            with open(result_file, "rb") as f:
                 # result paths are derived from namespaces like "rhel:8"; colons are not portable
                 # in file names (and uv refuses to unpack them from an sdist), so swap them out
                 snapshot_path = os.path.relpath(result_file, self.results_dir).replace(":", "_")
@@ -271,10 +270,8 @@ class WorkspaceHelper:
                 if not self.snapshot._snapshot_update and not os.path.exists(snapshot_abs_path):
                     missing_snapshot_files.append(snapshot_abs_path)
                 else:
-                    d = orjson.loads(f.read())
-                    expected_bytes = orjson.dumps(
-                        d, option=orjson.OPT_APPEND_NEWLINE | orjson.OPT_INDENT_2 | orjson.OPT_SORT_KEYS,
-                    )
+                    d = json.loads(f.read())
+                    expected_bytes = (json.dumps(d, indent=2, sort_keys=True, ensure_ascii=False) + "\n").encode()
                     self.snapshot.assert_match(expected_bytes, snapshot_path)
 
                     if snapshot_abs_path in expected_files_to_test:

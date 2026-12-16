@@ -16,11 +16,11 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-import orjson
 import requests
 import yaml
 
 from vunnel.schema import EOL_SCHEMA_VERSION
+from vunnel.utils import jsonio
 
 OPENAPI_URL = "https://endoflife.date/docs/api/v1/openapi.yml"
 
@@ -144,7 +144,7 @@ def write_schema(schema: dict[str, Any], output_path: Path) -> None:
     """Write the JSON schema to file."""
     output_path.parent.mkdir(parents=True, exist_ok=True)
     with open(output_path, "wb") as f:
-        f.write(orjson.dumps(schema, option=orjson.OPT_INDENT_2))
+        f.write(jsonio.dumps(schema, indent=True))
         f.write(b"\n")
     print(f"Schema written to {output_path}")
 

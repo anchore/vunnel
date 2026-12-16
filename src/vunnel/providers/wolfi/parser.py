@@ -9,11 +9,9 @@ import tarfile
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlparse
 
-import orjson
-
 from vunnel.tool import fixdate
 from vunnel.utils import http_wrapper as http
-from vunnel.utils import osv, vulnerability
+from vunnel.utils import jsonio, osv, vulnerability
 
 if TYPE_CHECKING:
     from collections.abc import Generator
@@ -149,8 +147,8 @@ class SecDBParser(Parser):
 
     def _load(self) -> Generator[tuple[str, dict[str, Any]]]:
         try:
-            with open(f"{self.input_dir_path}/{self._db_filename}") as fh:
-                dbtype_data_dict = orjson.loads(fh.read())
+            with open(f"{self.input_dir_path}/{self._db_filename}", "rb") as fh:
+                dbtype_data_dict = jsonio.loads(fh.read())
                 yield self._release_, dbtype_data_dict
         except Exception:
             self.logger.exception(f"failed to load {self.namespace} sec db data")
@@ -307,14 +305,14 @@ class OSVParser(Parser):
                     if not f:
                         continue
 
-                    yield self._release_, orjson.loads(f.read())
+                    yield self._release_, jsonio.loads(f.read())
         except FileNotFoundError as e:
             self.logger.exception(f"failed to open {self.namespace} osv file {e.filename}: {e.strerror}")
             raise
         except tarfile.TarError as e:
             self.logger.exception(f"failed to extract {self.namespace} tar file: {e}")
             raise
-        except orjson.JSONDecodeError as e:
+        except ValueError as e:
             self.logger.exception(f"failed to parse {self.namespace} osv data: {e}")
             raise
 

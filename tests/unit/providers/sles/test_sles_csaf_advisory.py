@@ -5,7 +5,7 @@ import os
 import tarfile
 import types
 
-import orjson
+from vunnel.utils import jsonio
 import pytest
 
 from vunnel.providers.sles.csaf_advisory_client import AdvisoryDates, SLESCSAFAdvisoryClient, strip_arch
@@ -28,7 +28,7 @@ def _archive(tmp_path, docs: dict[str, dict | bytes]) -> str:
     with tarfile.open(path, mode="w:bz2") as tar:
         for name, doc in docs.items():
             src = os.path.join(raw_dir, name)
-            payload = doc if isinstance(doc, bytes) else orjson.dumps(doc)
+            payload = doc if isinstance(doc, bytes) else jsonio.dumps(doc)
             with open(src, "wb") as fh:
                 fh.write(payload)
             tar.add(src, arcname=f"csaf/{name}")
@@ -100,7 +100,7 @@ class TestFixDateIndex:
             "CVE-2024-25110",
             ["SUSE Linux Enterprise Server 15 SP5:foo-1.0-1.1.x86_64"],
         )
-        raw = orjson.dumps(doc)
+        raw = jsonio.dumps(doc)
         # splice an invalid-UTF-8 byte into a prose field, as SUSE's generator does
         broken = raw.replace(b'"SUSE-SU-TEST"', b'"SUSE-SU-TEST \xe9"')
         archive = _archive(tmp_path, {"suse-su-broken-1.json": broken})

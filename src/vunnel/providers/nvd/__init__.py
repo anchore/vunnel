@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import os
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
@@ -22,13 +21,10 @@ class Config:
     )
     request_timeout: int = 125
     request_retry_count: int = 10
+    # "env:NAME" is read from the environment when the provider is created
     api_key: str | None = "env:NVD_API_KEY"
     overrides_url: str = "https://github.com/anchore/nvd-data-overrides/archive/refs/heads/main.tar.gz"
     overrides_enabled: bool = False
-
-    def __post_init__(self) -> None:
-        if self.api_key and self.api_key.startswith("env:"):
-            self.api_key = os.environ.get(self.api_key[4:], "")
 
     def __str__(self) -> str:
         # sanitize secrets from any output
@@ -73,7 +69,7 @@ class Provider(provider.Provider):
             schema=self.__schema__,
             download_timeout=self.config.request_timeout,
             download_retry_count=self.config.request_retry_count,
-            api_key=self.config.api_key,
+            api_key=provider.resolve_env_ref(self.config.api_key),
             logger=self.logger,
             overrides_enabled=self.config.overrides_enabled,
             overrides_url=self.config.overrides_url,

@@ -8,10 +8,9 @@ import subprocess
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-import orjson
-
 from vunnel.tool import fixdate
 from vunnel.utils import http_wrapper as http
+from vunnel.utils import jsonio
 from vunnel.utils.vulnerability import (
     AdvisorySummary,
     FixedIn,
@@ -49,7 +48,9 @@ class AdvisoryInfo:
 
 # Map CVSS scores to severity levels
 def cvss_to_severity(score: float | None) -> str:
-    if score is None:
+    # cvss scores are 0 to 10; anything else (inf from 1e400, nan, a huge int, a negative) is no real score.
+    # The chained compare works on int and float without a float conversion that could overflow
+    if score is None or not 0 <= score <= 10:
         return "Unknown"
     if score >= 9.0:
         return "Critical"
@@ -260,7 +261,7 @@ class Parser:
             return
 
         with open(filepath, "rb") as f:
-            cve_data = orjson.loads(f.read())
+            cve_data = jsonio.loads(f.read())
 
         # Group CVEs by ID since multiple packages can be affected by the same CVE
         cve_map: dict[str, list[dict[str, Any]]] = {}

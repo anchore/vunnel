@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import dataclasses
 import os
 import datetime
 import tarfile
@@ -474,7 +475,7 @@ def listing_tar_entry(
     # write out the listing document
     listing_path = os.path.join(dest, "listing.json")
     with open(listing_path, "w") as f:
-        json.dump(listing_doc.to_dict(), f)
+        json.dump(dataclasses.asdict(listing_doc), f)
 
     return tarfile_path, listing_url, listing_entry, listing_path
 
@@ -605,7 +606,8 @@ def test_fetch_listing_document(mock_requests, tmpdir, dummy_provider):
 
     subject = dummy_provider(populate=False, runtime_cfg=policy)
     mock_requests.return_value.status_code = 200
-    mock_requests.return_value.json.return_value = json.loads(open(listing_path, "r").read())
+    with open(listing_path, "rb") as f:
+        mock_requests.return_value.content = f.read()
 
     doc = subject._fetch_listing_document()
 
@@ -670,7 +672,8 @@ def test_fetch_or_use_results_archive(mock_requests, tmpdir, dummy_provider):
         listing_response = MagicMock()
         listing_response.status_code = 200
         listing_response.raise_for_status.side_effect = None
-        listing_response.json.return_value = json.loads(open(listing_path, "r").read())
+        with open(listing_path, "rb") as f:
+            listing_response.content = f.read()
 
         entry_response = MagicMock()
         entry_response.status_code = 200
@@ -734,7 +737,8 @@ def test_fetch_results_keeps_original_metadata(mock_requests, tmpdir, dummy_prov
         listing_response = MagicMock()
         listing_response.status_code = 200
         listing_response.raise_for_status.side_effect = None
-        listing_response.json.return_value = json.loads(open(listing_path, "r").read())
+        with open(listing_path, "rb") as f:
+            listing_response.content = f.read()
 
         entry_response = MagicMock()
         entry_response.status_code = 200
@@ -1285,3 +1289,19 @@ class TestPluginOverrideMode:
         registry.register("collision-test", BuiltinCollisionProvider)
         with pytest.raises(KeyError):
             registry.register("collision-test", PluginCollisionProvider)
+
+
+@pytest.mark.parametrize(
+    ("value", "want"),
+    [
+        ("env:VUNNEL_TEST_SECRET", "from-env"),
+        ("env:VUNNEL_TEST_UNSET", ""),
+        ("literal", "literal"),
+        ("", ""),
+        (None, None),
+    ],
+)
+def test_resolve_env_ref(monkeypatch, value, want):
+    monkeypatch.setenv("VUNNEL_TEST_SECRET", "from-env")
+    monkeypatch.delenv("VUNNEL_TEST_UNSET", raising=False)
+    assert provider.resolve_env_ref(value) == want

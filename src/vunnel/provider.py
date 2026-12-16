@@ -71,8 +71,9 @@ class RuntimeConfig:
     existing_results: ResultStatePolicy = ResultStatePolicy.KEEP
     # the format the results should be written in
     result_store: result.StoreStrategy = result.StoreStrategy.FLAT_FILE
-    # skip checks for newer archive if true (always download latest)
-    skip_newer_archive_check: bool = False
+    # skip checks for newer archive if true (always download latest). None means unset, so
+    # providers.common.import_results.skip_newer_archive_check applies (and is treated as False here)
+    skip_newer_archive_check: bool | None = None
     # skip downloading any data; useful for working on a provider with a slow download step
     skip_download: bool = False
 
@@ -103,6 +104,14 @@ class RuntimeConfig:
             host = ""
 
         return f"{host.strip('/')}/{path.strip('/')}"
+
+
+def resolve_env_ref(value: str | None) -> str | None:
+    # "env:NAME" reads NAME from the environment at use time, anything else is the literal value. Resolving here
+    # instead of in a config's __post_init__ keeps secrets out of `vunnel config` and out of import-time defaults.
+    if value and value.startswith("env:"):
+        return os.environ.get(value[4:], "")
+    return value
 
 
 def disallow_existing_input_policy(cfg: RuntimeConfig) -> None:
@@ -236,7 +245,7 @@ class Provider(abc.ABC):
         resp = http.get(url, logger=self.logger)
         resp.raise_for_status()
 
-        return distribution.ListingDocument.from_dict(resp.json())
+        return distribution.ListingDocument.from_json(resp.content)
 
     def _has_newer_archive(self, latest_entry: distribution.ListingEntry) -> bool:
         if not os.path.exists(self.workspace.metadata_path):

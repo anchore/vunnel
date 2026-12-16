@@ -3,10 +3,10 @@ from __future__ import annotations
 import logging
 import os
 
-import orjson
 import requests
 
 from vunnel import utils, workspace
+from vunnel.utils import jsonio
 
 # NOTE, CHANGE ME!: this namespace should be unique to your provider and match expectations from
 # grype to know what to search for in the DB.
@@ -47,9 +47,9 @@ class Parser:
 
     def _normalize(self):
 
-        with open(self.json_file_path, encoding="utf-8") as f:
+        with open(self.json_file_path, "rb") as f:
 
-            for input_record in orjson.loads(f.read()):
+            for input_record in jsonio.loads(f.read()):
 
                 vuln_id = input_record["name"]
 

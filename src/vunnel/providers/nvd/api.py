@@ -5,14 +5,22 @@ import logging
 import urllib.parse
 from typing import TYPE_CHECKING, Any
 
-import orjson
-
 from vunnel.utils import http_wrapper as http
+from vunnel.utils import jsonio
 
 if TYPE_CHECKING:
     from collections.abc import Generator
 
     import requests
+
+
+def _loads_page(content: bytes) -> Any:
+    # main parsed requests' `.text`, which replaces invalid UTF-8 with U+FFFD. Keep that for NVD pages so one
+    # bad byte doesn't fail the run (jsonio itself rejects invalid UTF-8).
+    try:
+        return jsonio.loads(content)
+    except ValueError:
+        return jsonio.loads(content.decode("utf-8", errors="replace"))
 
 
 class NvdAPI:
@@ -119,7 +127,7 @@ class NvdAPI:
 
         response = self._request(url, parameters, headers)
 
-        payload = orjson.loads(response.text)
+        payload = _loads_page(response.content)
         if "message" in payload:
             raise RuntimeError(f"API error: {payload['message']}")
 
@@ -142,7 +150,7 @@ class NvdAPI:
 
             response = self._request(self._cve_api_url_, parameters, headers)
 
-            yield orjson.loads(response.text)
+            yield _loads_page(response.content)
 
             index += results_per_page
 

@@ -8,11 +8,9 @@ import re
 from collections import namedtuple
 from typing import TYPE_CHECKING, Any
 
-import orjson
-
 from vunnel.result import SQLiteReader
 from vunnel.tool import fixdate
-from vunnel.utils import date, vulnerability
+from vunnel.utils import date, jsonio, vulnerability
 from vunnel.utils import http_wrapper as http
 
 if TYPE_CHECKING:
@@ -84,7 +82,7 @@ class Parser:
         """
         try:
             r = http.get(self._json_url_, self.logger, timeout=self.download_timeout)
-            orjson.loads(r.text)  # quick check if json is valid
+            jsonio.loads(r.content)  # quick check if json is valid
             with open(self.json_file_path, "w", encoding="utf-8") as OFH:
                 OFH.write(r.text)
 
@@ -287,8 +285,8 @@ class Parser:
         #         all_dsas |= set([dsa_tup.dsa for dsalist in cve_dsalist.values() for dsa_tup in dsalist])
 
         if os.path.exists(self.json_file_path):
-            with open(self.json_file_path, encoding="utf-8") as FH:
-                data = orjson.loads(FH.read())
+            with open(self.json_file_path, "rb") as FH:
+                data = jsonio.loads(FH.read())
         else:
             raise Exception(f"debian json source not found under {self.json_file_path}")
 
@@ -484,7 +482,7 @@ class Parser:
                     except Exception:
                         self.logger.exception(f"ignoring error parsing vuln: {vid}, pkg: {pkg}, rel: {rel}")
 
-        self.logger.debug(f"metrics for advisory information: {orjson.dumps(adv_mets).decode('utf-8')}")
+        self.logger.debug(f"metrics for advisory information: {jsonio.dumps(adv_mets).decode('utf-8')}")
 
         adv_mets.clear()
         # all_dsas.clear()
@@ -589,8 +587,8 @@ class Parser:
         for root, _dirs, files in os.walk(self.legacy_records_path):
             for file in files:
                 if file.endswith(".json") and file.startswith("vulnerabilities"):
-                    with open(os.path.join(root, file)) as f:
-                        process_file(orjson.loads(f.read()))
+                    with open(os.path.join(root, file), "rb") as f:
+                        process_file(jsonio.loads(f.read()))
 
         if legacy_records:
             self.logger.info(f"found feed service legacy data for the following releases: {list(legacy_records.keys())}")

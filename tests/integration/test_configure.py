@@ -297,3 +297,20 @@ class TestGate:
 
         with pytest.raises(ValueError, match="exactly one validation"):
             cfg.gate(Test(provider="debian", images=["img@sha256:abc"]))
+
+
+class TestLoad:
+    def test_partial_yardstick_keeps_defaults_and_unknown_validation_key_fails(self, tmp_path):
+        from pydantic import ValidationError
+        from tests.integration.configure import Config
+
+        path = tmp_path / "config.yaml"
+        path.write_text("yardstick:\n  reference_db: db\ntests:\n- provider: nvd\n  validations:\n  - max_year: 2020\n")
+        cfg = Config.load(str(path))
+        assert cfg.yardstick.default_max_year == 2021
+        assert cfg.tests[0].validations[0].max_year == 2020
+
+        # a removed knob should fail loudly
+        path.write_text("tests:\n- provider: nvd\n  validations:\n  - max_unlabeled_percent: 5\n")
+        with pytest.raises(ValidationError, match="max_unlabeled_percent"):
+            Config.load(str(path))

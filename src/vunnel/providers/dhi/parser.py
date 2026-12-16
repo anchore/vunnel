@@ -1,16 +1,15 @@
 from __future__ import annotations
 
+import json
 import logging
 import os
 import shutil
 import subprocess
 from typing import TYPE_CHECKING, Any
 
-import orjson
-
 from vunnel import utils
 from vunnel.tool import fixdate
-from vunnel.utils import osv
+from vunnel.utils import jsonio, osv
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator
@@ -101,8 +100,8 @@ class Parser:
                 with open(path, "rb") as f:
                     content = f.read()
                 try:
-                    record = orjson.loads(content)
-                except orjson.JSONDecodeError as e:
+                    record = jsonio.loads(content)
+                except ValueError as e:
                     self._skip(f"{os.path.relpath(path, self.checkout_path)} is not valid JSON: {e}")
                     continue
                 if isinstance(record, dict):
@@ -145,7 +144,8 @@ class Parser:
             vuln_id = record.get("id")
             if not isinstance(vuln_id, str) or not vuln_id.startswith(self.advisory_id_prefix):
                 continue
-            normalized = orjson.dumps(record, option=orjson.OPT_SORT_KEYS)
+            # stdlib json for sort_keys; this is only compared in memory, never written
+            normalized = json.dumps(record, sort_keys=True).encode()  # noqa: TID251
             previous = seen.get(vuln_id)
             if previous is not None:
                 if previous != normalized:

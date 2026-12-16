@@ -47,7 +47,6 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from typing import TYPE_CHECKING, Any, NamedTuple
 
-import orjson
 import requests
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
@@ -65,6 +64,7 @@ from vunnel.providers.govulndb.go_release_dates import (
     parse_module_info,
 )
 from vunnel.providers.govulndb.go_release_dates_data import GO_RELEASE_DATES
+from vunnel.utils import jsonio
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -180,7 +180,7 @@ def download_vulndb_records() -> list[dict[str, Any]]:
     with zipfile.ZipFile(io.BytesIO(resp.content)) as zf:
         for name in zf.namelist():
             if name.startswith("ID/") and name.endswith(".json"):
-                records.append(orjson.loads(zf.read(name)))
+                records.append(jsonio.loads(zf.read(name)))
     return records
 
 
@@ -314,7 +314,7 @@ def render_modules(table: dict[str, str | None]) -> str:
     for key in sorted(table):
         released = table[key]
         # a JSON string literal is a valid Python one; None has no JSON spelling
-        lines.append(f"    {orjson.dumps(key).decode()}: {'None' if released is None else orjson.dumps(released).decode()},\n")
+        lines.append(f"    {jsonio.dumps(key).decode()}: {'None' if released is None else jsonio.dumps(released).decode()},\n")
     lines.append("}\n")
     return "".join(lines)
 

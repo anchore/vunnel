@@ -134,3 +134,11 @@ def test_provider_via_snapshot(helpers, mock_data_path, disable_get_requests, mo
     p.update(None)
 
     workspace.assert_result_snapshots()
+
+
+def test_api_key_resolved_from_env(monkeypatch, tmpdir):
+    # the default config holds the "env:NVD_API_KEY" ref; the provider resolves it for the API client
+    monkeypatch.setenv("NVD_API_KEY", "secret")
+    p = nvd.Provider(root=str(tmpdir), config=nvd.Config())
+    assert p.config.api_key == "env:NVD_API_KEY"
+    assert p.manager.api.api_key == "secret"

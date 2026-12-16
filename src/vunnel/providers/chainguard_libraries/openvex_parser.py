@@ -5,11 +5,10 @@ import os
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urljoin, urlparse
 
-import orjson
 from packageurl import PackageURL
 
 from vunnel.tool import fixdate
-from vunnel.utils import date, vulnerability
+from vunnel.utils import date, jsonio, vulnerability
 from vunnel.utils import http_wrapper as http
 
 if TYPE_CHECKING:
@@ -146,7 +145,7 @@ class OpenVEXParser:
                     self.logger.info(f"reading {path}")
                     with open(path, "rb") as f:
                         # yield [openvex data](https://github.com/openvex/spec/blob/main/OPENVEX-SPEC.md)
-                        openvex_doc_dict = orjson.loads(f.read())
+                        openvex_doc_dict = jsonio.loads(f.read())
                         yield dir_name, openvex_doc_dict
                 except Exception:
                     self.logger.exception(f"failed to load {self.namespace} openvex data: {path}")
@@ -295,9 +294,9 @@ class OpenVEXParser:
         self._download(self._index_filename)
 
         # iterate over index file to load remaining files
-        with open(self._get_index_path()) as f:
+        with open(self._get_index_path(), "rb") as f:
             # expected format "entries": [{"filename": "<path>", "modified": "<RFC3339>"}...]
-            index_dict = orjson.loads(f.read())
+            index_dict = jsonio.loads(f.read())
             for entry in index_dict["entries"]:
                 self._download(entry["id"])
 

@@ -147,6 +147,20 @@ providers:
 
 Use `vunnel config` to get a better idea of all of the possible configuration options.
 
+Config values (other than lists and dicts) can also be set with environment variables, which take precedence over
+the config file. The name is `VUNNEL_` followed by the config path with each level joined by `_`:
+
+```
+VUNNEL_ROOT=./processed-data
+VUNNEL_LOG_LEVEL=trace
+VUNNEL_PROVIDERS_WOLFI_REQUEST_TIMEOUT=125
+VUNNEL_PROVIDERS_WOLFI_RUNTIME_ON_ERROR_RETRY_COUNT=3
+```
+
+Secrets are read from the environment when the provider runs: the NVD provider reads `NVD_API_KEY` and the GitHub
+provider reads `GITHUB_TOKEN` by default (`vunnel config` shows these as `env:NVD_API_KEY` / `env:GITHUB_TOKEN`).
+Set `providers.nvd.api_key` or `providers.github.token` to `env:OTHER_NAME` to read a different variable.
+
 
 ## FAQ
 

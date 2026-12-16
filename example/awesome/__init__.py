@@ -27,23 +27,15 @@ class Config:
     )
     request_timeout: int = 125
 
-    # NOTE, CHANGE ME!: Example for fetching secrets from the environment and sanitizing output.
-    # It is important to sanitize the __str__ method so that these secrets are not accidentally
-    # written to log output.
+    # NOTE, CHANGE ME!: Example for fetching secrets from the environment. Keep the "env:NAME" reference in
+    # the config and resolve it only where the value is used, so the secret never shows up in `vunnel config`
+    # or log output:
     #
-    # token: str = "env:VUNNEL_AWESOME_TOKEN"
+    # token: str = "env:AWESOME_TOKEN"
     #
-    # def __post_init__(self) -> None:
-    #     if self.token.startswith("env:"):
-    #         self.token = os.environ.get(self.token[4:], "")
+    # ...and in Provider.__init__:
     #
-    # def __str__(self) -> str:
-    #     # sanitize secrets from any output
-    #     tok_value = self.token
-    #     str_value = super().__str__()
-    #     if not tok_value:
-    #         return str_value
-    #     return str_value.replace(tok_value, "********")
+    #     token = provider.resolve_env_ref(self.config.token)
 
 
 class Provider(provider.Provider):
@@ -60,7 +52,7 @@ class Provider(provider.Provider):
             download_timeout=self.config.request_timeout,
             logger=self.logger,
             # NOTE, CHANGE ME!: example of passing a config secret to the parser to download the vulnerability data
-            # token=self.config.token
+            # token=provider.resolve_env_ref(self.config.token)
         )
 
         # this provider requires the previous state from former runs

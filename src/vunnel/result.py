@@ -10,8 +10,9 @@ import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-import orjson
 import sqlalchemy as db
+
+from vunnel.utils import jsonio
 
 if TYPE_CHECKING:
     from collections.abc import Generator
@@ -33,11 +34,11 @@ class ResultStatePolicy(str, enum.Enum):
 @dataclass
 class Envelope:
     """A result record. Stores serialize it (and any dataclass payload inside it) with
-    orjson.dumps(envelope) rather than through dataclasses.asdict(), which skips asdict()'s
-    recursive deep copy. orjson drops dataclass fields starting with "_" (asdict() kept them)
-    and emits non-field instance attributes (asdict() dropped them), so payload dataclasses
-    must have neither. test_no_vunnel_dataclass_has_an_underscore_field and
-    test_no_vunnel_dataclass_sets_a_non_field_attribute guard against them."""
+    jsonio.dumps(envelope) rather than through dataclasses.asdict(), which skips asdict()'s
+    recursive deep copy. Like asdict(), this emits declared dataclass fields only (including
+    "_" fields) and drops non-field instance attributes. Payload dataclasses should have neither
+    so results stay unchanged across serializers: test_no_vunnel_dataclass_has_an_underscore_field
+    and test_no_vunnel_dataclass_sets_a_non_field_attribute guard against them."""
 
     schema: str
     identifier: str
@@ -107,8 +108,8 @@ class FlatFileStore(Store):
 
         with open(filepath, "wb") as f:
             self.logger.trace(f"writing record to {filepath!r}")  # type: ignore[attr-defined]
-            # orjson serializes dataclasses natively (see Envelope for how that differs from asdict())
-            f.write(orjson.dumps(record))
+            # jsonio serializes dataclasses natively (see Envelope for how that compares to asdict())
+            f.write(jsonio.dumps(record))
 
     def prepare(self) -> None:
         if self.result_state_policy == ResultStatePolicy.DELETE_BEFORE_WRITE:
@@ -203,8 +204,8 @@ class SQLiteStore(Store):
         return table
 
     def store(self, identifier: str, record: Envelope) -> None:
-        # orjson serializes dataclasses natively (see Envelope for how that differs from asdict())
-        record_bytes = orjson.dumps(record)
+        # jsonio serializes dataclasses natively (see Envelope for how that compares to asdict())
+        record_bytes = jsonio.dumps(record)
 
         with self._lock:
             if self._closed:
@@ -256,7 +257,7 @@ class SQLiteStore(Store):
             if not result:
                 raise KeyError(f"no result found for identifier: {identifier!r}")
 
-            return Envelope(**orjson.loads(result.record))
+            return Envelope(**jsonio.loads(result.record))
 
     def _remove_wal_sidecar_files(self, db_path: str) -> None:
         """remove WAL sidecar files (-wal and -shm) for the given database path."""
@@ -378,7 +379,7 @@ class SQLiteReader:
             if not result:
                 return None
 
-            return orjson.loads(result.record)
+            return jsonio.loads(result.record)
 
     def each(self) -> Generator[Envelope]:
         conn, table = self.connection()
@@ -386,13 +387,13 @@ class SQLiteReader:
             # query all results, returning one at a time (do not fetch all into memory)
             results = conn.execute(table.select())
             for r in results:
-                yield Envelope(**orjson.loads(r.record))
+                yield Envelope(**jsonio.loads(r.record))
 
     def read_all(self) -> list[Envelope]:
         conn, table = self.connection()
         with conn.begin():
             results = conn.execute(table.select()).fetchall()
-            return [Envelope(**orjson.loads(r.record)) for r in results]
+            return [Envelope(**jsonio.loads(r.record)) for r in results]
 
     def connection(self) -> tuple[db.engine.Connection, db.Table]:
         if not self.conn:
