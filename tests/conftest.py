@@ -3,6 +3,7 @@ from __future__ import annotations
 import datetime
 import functools
 import json
+import logging
 import os
 import os.path
 import shutil
@@ -52,6 +53,18 @@ def reset_http_wrapper():
     http_wrapper._reset_for_testing()
     yield
     http_wrapper._reset_for_testing()
+
+
+@pytest.fixture(autouse=True)
+def enable_loggers():
+    """Re-enable loggers the cli tests' dictConfig disabled.
+
+    dictConfig disables every logger that already exists, and a named logger such as
+    "cve5" is shared across tests, so caplog assertions otherwise depend on test order.
+    """
+    for logger in logging.root.manager.loggerDict.values():
+        if isinstance(logger, logging.Logger):
+            logger.disabled = False
 
 
 @pytest.fixture(autouse=True)
@@ -419,6 +432,13 @@ def _schema_validator(schema_url: str) -> jsonschema.Draft7Validator:
         "schema/vulnerability/nvd/cvss/schema-v3.0.json": "https://csrc.nist.gov/schema/nvd/api/2.0/external/cvss-v3.0.json",
         "schema/vulnerability/nvd/cvss/schema-v3.1.json": "https://csrc.nist.gov/schema/nvd/api/2.0/external/cvss-v3.1.json",
         "schema/vulnerability/nvd/affected/schema-v1.0.json": "https://csrc.nist.gov/schema/nvd/api/2.0/cve_affected_1.0.json",
+        "schema/vulnerability/cve5/imports/cvss/cvss-v2.0.json": "file:imports/cvss/cvss-v2.0.json",
+        "schema/vulnerability/cve5/imports/cvss/cvss-v3.0.json": "file:imports/cvss/cvss-v3.0.json",
+        "schema/vulnerability/cve5/imports/cvss/cvss-v3.1.json": "file:imports/cvss/cvss-v3.1.json",
+        "schema/vulnerability/cve5/imports/cvss/cvss-v4.0.json": "file:imports/cvss/cvss-v4.0.json",
+        "schema/vulnerability/cve5/tags/adp-tags.json": "file:tags/adp-tags.json",
+        "schema/vulnerability/cve5/tags/cna-tags.json": "file:tags/cna-tags.json",
+        "schema/vulnerability/cve5/tags/reference-tags.json": "file:tags/reference-tags.json",
     }
 
     registry = Registry()
