@@ -132,16 +132,21 @@ class Parser:
 
             self.logger.info("SHA256 verification successful")
 
-            # Extract the gzipped file
-            json_filename = gz_filename.replace(".gz", "")
-            json_file_path = os.path.join(self.secdb_dir_path, json_filename)
-
-            self.logger.info(f"extracting {gz_filename} to {json_filename}")
-            with gzip.open(gz_file_path, "rb") as f_in, open(json_file_path, "wb") as f_out:
-                f_out.write(f_in.read())
-
-            # Store the extracted filename for loading
-            self._db_filename = json_filename
+            # A latest_url that does not end in .gz is the secdb document itself.
+            # Decompress only gzip members, and read the member before replacing
+            # secdb.json so a bad archive cannot truncate the previous copy.
+            if gz_filename.endswith(".gz"):
+                json_filename = gz_filename[: -len(".gz")]
+                json_file_path = os.path.join(self.secdb_dir_path, json_filename)
+                self.logger.info(f"extracting {gz_filename} to {json_filename}")
+                with gzip.open(gz_file_path, "rb") as f_in:
+                    payload = f_in.read()
+                with open(json_file_path, "wb") as f_out:
+                    f_out.write(payload)
+                self._db_filename = json_filename
+            else:
+                self.logger.info(f"using uncompressed secdb {gz_filename}")
+                self._db_filename = gz_filename
 
         except Exception:
             self.logger.exception(f"failed to download {self.namespace} secdb from {self.url}")

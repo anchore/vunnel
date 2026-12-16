@@ -157,8 +157,12 @@ class TestParser:
         with open(os.path.join(p.secdb_dir_path, "secdb.json"), "w") as fp:
             fp.write(json.dumps({"packages": [], "stale": True}))
 
-        def serve(sha256: str | None = None, latest_url: str = "https://security.secureos.io/v1/secdb.json.gz"):
-            content = gzip.compress(mock_raw_data.encode())
+        def serve(
+            sha256: str | None = None,
+            latest_url: str = "https://security.secureos.io/v1/secdb.json.gz",
+            payload: bytes | None = None,
+        ):
+            content = payload if payload is not None else gzip.compress(mock_raw_data.encode())
             metadata = {"latest_url": latest_url, "sha256": sha256 or hashlib.sha256(content).hexdigest()}
             monkeypatch.setattr(
                 "vunnel.providers.secureos.parser.http.get",
@@ -181,6 +185,17 @@ class TestParser:
 
         assert len(records) == 1
         assert "CVE-2025-49844" in records[0][1]
+
+    def test_get_loads_a_verified_uncompressed_secdb(self, download_parser, mock_raw_data):
+        p, serve = download_parser
+        serve(latest_url="https://security.secureos.io/v1/secdb.json", payload=mock_raw_data.encode())
+
+        records = list(p.get())
+
+        assert len(records) == 1
+        assert "CVE-2025-49844" in records[0][1]
+        with open(os.path.join(p.secdb_dir_path, "secdb.json")) as fh:
+            assert "stale" not in fh.read()
 
     def test_get_fails_when_the_sha256_does_not_match(self, download_parser):
         p, serve = download_parser
@@ -220,6 +235,36 @@ class TestParser:
 
         with pytest.raises(ValueError, match="must contain"):
             list(p.get())
+
+    def test_get_fails_when_the_secdb_download_fails(self, download_parser, monkeypatch):
+        p, serve = download_parser
+        serve()
+
+        def fail(url, path, *args, **kwargs):
+            raise ConnectionError("connection reset")
+
+        monkeypatch.setattr("vunnel.providers.secureos.parser.http.download_to_file", fail)
+
+        with pytest.raises(ConnectionError, match="connection reset"):
+            list(p.get())
+
+        with open(os.path.join(p.secdb_dir_path, "secdb.json")) as fh:
+            assert json.load(fh)["stale"] is True
+
+    def test_get_does_not_replace_a_good_secdb_with_a_truncated_archive(self, download_parser):
+        p, serve = download_parser
+        stale_path = os.path.join(p.secdb_dir_path, "secdb.json")
+        with open(stale_path, "rb") as fh:
+            before = fh.read()
+        # gzip magic with no member body: the header opens, then the read fails.
+        # SHA-256 matches this payload, so the failure is the extract, not verification.
+        serve(payload=b"\x1f\x8b\x08\x00\x00\x00\x00\x00\x00\xff")
+
+        with pytest.raises(EOFError, match="end-of-stream"):
+            list(p.get())
+
+        with open(stale_path, "rb") as fh:
+            assert fh.read() == before
 
 
 def test_provider_schema(helpers, disable_get_requests, monkeypatch, auto_fake_fixdate_finder):
