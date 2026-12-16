@@ -6,9 +6,13 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+import oras.auth
 import oras.client
+import oras.decorator
 import oras.defaults
+import oras.provider
 import oras.utils
+import requests
 import sqlalchemy as db
 import zstandard
 from sqlalchemy import event
@@ -66,7 +70,33 @@ class _StoreThreadLocal(threading.local):
     queries: dict[tuple[bool, bool, bool, bool], db.Select[Any]] | None = None
 
 
-class _ProgressLoggingOrasClient(oras.client.OrasClient):
+def _is_auth_refusal(e: Exception) -> bool:
+    return "cannot respond to request for authentication" in str(e).lower()
+
+
+# oras's do_request without its retry decorator, which retries any error 5 times over ~131s
+_do_request_once = oras.provider.Registry.do_request.__wrapped__
+
+
+class _FailFastOrasClient(oras.client.OrasClient):
+    """ORAS client that raises an authentication refusal at once instead of retrying it.
+
+    ghcr answers an image that was never published (a new provider) with a refusal, and asking again cannot change
+    that. oras raises the refusal as a ValueError, which its retry decorator retries; as an AuthenticationException
+    the decorator raises it at once. Other errors are still retried.
+    """
+
+    @oras.decorator.retry()
+    def do_request(self, *args: Any, **kwargs: Any) -> requests.Response:
+        try:
+            return _do_request_once(self, *args, **kwargs)
+        except ValueError as e:
+            if _is_auth_refusal(e):
+                raise oras.auth.AuthenticationException(str(e)) from e
+            raise
+
+
+class _ProgressLoggingOrasClient(_FailFastOrasClient):
     """ORAS client wrapper that logs download progress at debug level."""
 
     def __init__(self, logger: logging.Logger | None = None, **kwargs: object) -> None:
@@ -141,6 +171,9 @@ def _lookup_query(table: db.Table, by_cpe: bool, with_v6_cpe: bool, with_ecosyst
     return query
 
 
+IMAGE_BASE = "ghcr.io/anchore/grype-db-observed-fix-date"
+
+
 @dataclass
 class FixDate:
     """
@@ -183,7 +216,7 @@ class Store(Strategy):
             Digest string (e.g., "sha256:abc123...") or None if failed
         """
         try:
-            client = oras.client.OrasClient()
+            client = _FailFastOrasClient()
 
             # authenticate if token is available
             github_token = os.getenv("GITHUB_TOKEN")
@@ -253,6 +286,19 @@ class Store(Strategy):
         elif not download_db_path.exists():
             raise FileNotFoundError(f"expected {download_db_path} or {download_zst_path} after pull")
 
+    def _is_published(self, client: _ProgressLoggingOrasClient, download_dir: Path) -> bool:
+        """whether the provider is in the providers list published alongside the fix date databases.
+
+        A list that cannot be fetched counts as published, so the caller keeps the original error.
+        """
+        try:
+            client.pull(target=f"{IMAGE_BASE}/providers:latest", outdir=str(download_dir))
+            listed = (download_dir / "providers.txt").read_text().split()
+        except Exception as e:
+            self.logger.warning(f"unable to fetch the list of published fix date providers: {e}")
+            return True
+        return self.provider in listed
+
     def skip_download(self) -> None:
         """Use the fix date database already in the workspace, without contacting the registry."""
         self._downloaded = True
@@ -274,7 +320,7 @@ class Store(Strategy):
         self._downloaded = True
 
         # construct the image reference base
-        image_base = f"ghcr.io/anchore/grype-db-observed-fix-date/{self.provider}"
+        image_base = f"{IMAGE_BASE}/{self.provider}"
 
         # ensure the parent directory exists
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
@@ -327,9 +373,11 @@ class Store(Strategy):
                 self.digest_path.write_text(remote_digest)
                 self.logger.debug(f"saved digest: {remote_digest}")
 
-        except ValueError as e:
-            # if this is a 404 or not found error, log a warning and continue
-            if "not found" in str(e).lower():
+        except (ValueError, oras.auth.AuthenticationException) as e:
+            # if this is a 404 or not found error, log a warning and continue. ghcr answers a pull of an image that was
+            # never published with an authentication refusal instead, so that counts as not found only for a provider
+            # missing from the published providers list: for a listed one (or an unreadable list) it is a real outage.
+            if "not found" in str(e).lower() or (_is_auth_refusal(e) and not self._is_published(client, download_dir)):
                 self.logger.warning(f"no fix date database found for provider {self.provider}")
                 self._not_found = True
             else:

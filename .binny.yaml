@@ -11,7 +11,7 @@ tools:
   # used for running all local and CI tasks
   - name: task
     version:
-      want: v3.54.0
+      want: v3.55.0
     method: github-release
     with:
       repo: go-task/task
@@ -19,7 +19,7 @@ tools:
   # used for showing the changelog at release
   - name: glow
     version:
-      want: v3.0.0
+      want: v3.1.0
     method: github-release
     with:
       repo: charmbracelet/glow
