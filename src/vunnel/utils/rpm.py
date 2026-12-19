@@ -117,9 +117,18 @@ def compare_labels(evr_1: tuple[str | None, str | None, str | None], evr_2: tupl
     epoch_2, ver_2, rel_2 = evr_2
 
     if epoch_1 is not None and epoch_2 is not None:  # compare only when both epochs are available. ignore otherwise
-        if epoch_1 > epoch_2:
+        try:
+            epoch_1_int, epoch_2_int = int(epoch_1), int(epoch_2)
+        except ValueError:
+            epoch_1_int, epoch_2_int = None, None
+        if epoch_1_int is not None and epoch_2_int is not None:
+            if epoch_1_int > epoch_2_int:
+                return 1
+            if epoch_1_int < epoch_2_int:
+                return -1
+        elif epoch_1 > epoch_2:
             return 1
-        if epoch_1 < epoch_2:
+        elif epoch_1 < epoch_2:
             return -1
 
     cmp_result = rpm_ver_cmp(ver_1, ver_2)
@@ -236,7 +245,7 @@ def greedy_find_block(list_str: list[str], expected_digit: bool | None = None) -
         return expected_digit, []
 
     result: list[str] = []
-    while list_str and chr_type == list_str[0].isdigit():
+    while list_str and (list_str[0].isdigit() if chr_type else list_str[0].isalpha()):
         result += list_str.pop(0)
 
     return chr_type, result

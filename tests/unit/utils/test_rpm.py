@@ -28,6 +28,15 @@ from vunnel.utils import rpm
         ("4.19.0-1.el7_5", "12:4.19.0-1.el7", 1),
         ("3:4.19.0-1.el7_5", "4.21.0-1.el7", -1),
         ("4:1.2.3-3-el7_5", "1.2.3-el7_5~snapshot1", 1),
+        # multi-digit epochs compare numerically...
+        ("10:1.0-1", "2:1.0-1", 1),
+        ("2:1.0-1", "10:1.0-1", -1),
+        ("01:1.0-1", "1:1.0-1", 0),
+        ("32:9.11.36-16.el8", "9:9.11.36-16.el8", 1),
+        # non-alphanumeric separators terminate alpha segments...
+        ("0:1.0-1.rc.1", "0:1.0-1.rc1", 0),
+        ("0:1.0-1.rc.1", "0:1.0-1.rc2", -1),
+        ("0:1.0-1.B_a", "0:1.0-1.BZ", -1),
     ],
 )
 def test_compare_versions(version1, version2, expected):
