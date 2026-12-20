@@ -19,6 +19,7 @@ Supported data sources:
 - Oracle (https://linux.oracle.com/security/oval)
 - RapidFort (https://github.com/rapidfort/security-advisories)
 - RedHat (https://www.redhat.com/security/data/oval)
+- Seal Security (https://vulnfeed.sealsecurity.io/v1/osv/vulnerabilities.zip & https://vulnfeed.sealsecurity.io/v1/osv/renamed/vulnerabilities.zip)
 - SLES (https://ftp.suse.com/pub/projects/security/oval)
 - Ubuntu (https://launchpad.net/ubuntu-cve-tracker)
 - Wolfi (https://packages.wolfi.dev)
@@ -74,6 +75,7 @@ nvd
 oracle
 rapidfort
 rhel
+seal
 sles
 ubuntu
 wolfi
