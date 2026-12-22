@@ -346,6 +346,16 @@ tests:
       - <<: *default-validations
         max_year: 2024
 
+  - provider: spring
+    images:
+      # the github gate's java image: spring-core and spring-web 2.5, which spring advisories from 2024 on cover
+      - ghcr.io/anchore/test-images/java@sha256:10008791acbc5866de04108746a02a0c4029ce3a4400a9b3dad45d7f2245f9da
+    expected_namespaces:
+      - spring:language:java
+    validations:
+      - <<: *default-validations
+        max_year: 2026 # spring is new; only advisories from 2024 on list maven artifacts
+
   - provider: ubuntu
     # use_cache pulls the nightly v3 input snapshot from ghcr.io. The new
     # provider only reads `normalized-cve-data/` out of that snapshot (the at-cutover
