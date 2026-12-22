@@ -997,6 +997,7 @@ def test_provider_versions(tmpdir):
         "rocky": 1,
         "secureos": 1,
         "sles": 1,
+        "spring": 1,
         "ubuntu": 3,
         "wolfi": 1,
     }
@@ -1043,6 +1044,7 @@ def test_provider_distribution_versions(tmpdir):
         "rocky": 1,
         "secureos": 1,
         "sles": 1,
+        "spring": 1,
         "ubuntu": 1,
         "wolfi": 1,
     }

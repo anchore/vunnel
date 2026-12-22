@@ -77,6 +77,7 @@ class Providers:
     rocky: providers.rocky.Config = field(default_factory=providers.rocky.Config)
     secureos: providers.secureos.Config = field(default_factory=providers.secureos.Config)
     sles: providers.sles.Config = field(default_factory=providers.sles.Config)
+    spring: providers.spring.Config = field(default_factory=providers.spring.Config)
     ubuntu: providers.ubuntu.Config = field(default_factory=providers.ubuntu.Config)
     wolfi: providers.wolfi.Config = field(default_factory=providers.wolfi.Config)
 

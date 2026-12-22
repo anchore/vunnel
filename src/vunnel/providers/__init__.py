@@ -35,6 +35,7 @@ from vunnel.providers import (
     rocky,
     secureos,
     sles,
+    spring,
     ubuntu,
     wolfi,
 )
@@ -67,6 +68,7 @@ _providers: dict[str, type[provider.Provider]] = {
     rocky.Provider.name(): rocky.Provider,
     secureos.Provider.name(): secureos.Provider,
     sles.Provider.name(): sles.Provider,
+    spring.Provider.name(): spring.Provider,
     ubuntu.Provider.name(): ubuntu.Provider,
     wolfi.Provider.name(): wolfi.Provider,
     chainguard.Provider.name(): chainguard.Provider,
