@@ -116,6 +116,19 @@ class TestParser:
 
         assert counter == 1
 
+    @pytest.mark.parametrize(
+        ("older", "newer"),
+        [
+            ("1.2_p1-r1", "1.10_p1-r1"),
+            ("3.3.2_p1-r4", "3.3.10-r1"),
+            ("2.0.0_rc1-r1", "2.0.0-r1"),
+            ("2.0.0-r1", "2.0.0_p1-r1"),
+        ],
+    )
+    def test_compare_apk_versions_suffixes(self, older, newer):
+        assert Parser._compare_apk_versions(older, newer) == -1
+        assert Parser._compare_apk_versions(newer, older) == 1
+
     def test_normalize(self, mock_parsed_data, tmpdir, auto_fake_fixdate_finder):
         p = Parser(
             workspace=workspace.Workspace(tmpdir, "test", create=True),
