@@ -133,6 +133,55 @@ class TestAlpineProvider:
 
         assert counter == 1
 
+    def test_normalize_skips_malformed_secfix_cve_identifiers(self, tmpdir, auto_fake_fixdate_finder):
+        ws = workspace.Workspace(tmpdir, "test", create=True)
+        p = Parser(workspace=ws)
+        secdb_data = {
+            "main": {
+                "distroversion": "v3.20",
+                "packages": [
+                    {"pkg": {"name": "linux-lts", "secfixes": {"6.6.13-r1": ["CVE-46838"]}}},
+                    {"pkg": {"name": "tailscale", "secfixes": {"1.66.1-r0": ["CVE-????-????? TS-2024-005"]}}},
+                    {"pkg": {"name": "zlib", "secfixes": {"1.2.13-r0": ["CVE-2022-37434"]}}},
+                ],
+            },
+        }
+
+        vuln_records = p._normalize("3.20", secdb_data)
+
+        assert set(vuln_records) == {"CVE-2022-37434"}
+        record = vuln_records["CVE-2022-37434"]["Vulnerability"]
+        assert record["Name"] == "CVE-2022-37434"
+        assert record["Link"] == "https://security.alpinelinux.org/vuln/CVE-2022-37434"
+        assert [(fix["Name"], fix["Version"]) for fix in record["FixedIn"]] == [("zlib", "1.2.13-r0")]
+
+    def test_normalize_skips_malformed_cve_rejections(self, tmpdir, auto_fake_fixdate_finder):
+        ws = workspace.Workspace(tmpdir, "test", create=True)
+        p = Parser(workspace=ws)
+        rejections_dir = os.path.join(ws.input_path, "security-rejections")
+        os.makedirs(rejections_dir, exist_ok=True)
+        with open(os.path.join(rejections_dir, "main.yaml"), "w") as fp:
+            fp.write(
+                "linux-lts:\n"
+                "  - CVE-46838\n"
+                "  - CVE-????-?????\n"
+                "tailscale:\n"
+                "  - CVE-2021-45951\n"
+            )
+        secdb_data = {"main": {"distroversion": "v3.20", "packages": []}}
+
+        vuln_records = p._normalize("3.20", secdb_data)
+
+        assert set(vuln_records) == {"CVE-2021-45951"}
+        assert vuln_records["CVE-2021-45951"]["Vulnerability"]["FixedIn"] == [
+            {
+                "VersionFormat": "apk",
+                "NamespaceName": "alpine:3.20",
+                "Name": "tailscale",
+                "Version": "0",
+            }
+        ]
+
     def test_normalize(self, mock_parsed_data, tmpdir, auto_fake_fixdate_finder):
         p = Parser(workspace=workspace.Workspace(tmpdir, "test", create=True))
         release = mock_parsed_data[0]

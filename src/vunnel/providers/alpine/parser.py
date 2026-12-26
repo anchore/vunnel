@@ -34,6 +34,8 @@ requests_timeout = 125
 driver_workspace = None
 ignore_links = {"last-update", "license.txt"}
 
+_CVE_ID_REGEX = re.compile(r"^CVE-\d{4}-\d{4,}$")
+
 
 class SecdbLandingParser(HTMLParser):
     _valid_link_ = re.compile(r"[^\.+]")  # match anything that doesn't start with one or more '.'
@@ -106,7 +108,7 @@ class Parser:
 
     def build_reference_links(self, vulnerability_id: str) -> list[str]:
         urls = []
-        if self.security_reference_url and vulnerability_id.startswith("CVE-"):
+        if self.security_reference_url and _CVE_ID_REGEX.match(vulnerability_id):
             urls.append(f"{self.security_reference_url}/{vulnerability_id}")
 
         urls.extend(build_reference_links(vulnerability_id))
@@ -241,7 +243,7 @@ class Parser:
             rejected_pairs = set()
             for pkg_name, cve_ids in self.rejections.get(dbtype).items():
                 for cve_id in cve_ids:
-                    if re.match("^CVE-.*", cve_id):
+                    if _CVE_ID_REGEX.match(cve_id):
                         rejected_pairs.add((pkg_name, cve_id))
 
             if data["packages"]:
@@ -259,7 +261,7 @@ class Parser:
                                         vids.append(newvid)
 
                         for vid in vids:
-                            if not re.match("^CVE-.*", vid):
+                            if not _CVE_ID_REGEX.match(vid):
                                 # skip non-CVE records
                                 continue
 
@@ -320,7 +322,7 @@ class Parser:
         rejections = self.rejections.get(dbtype)
         for pkg, cve_ids in rejections.items():
             for vid in cve_ids:
-                if not re.match("^CVE-.*", vid):
+                if not _CVE_ID_REGEX.match(vid):
                     continue
 
                 if vid not in vuln_dict:
