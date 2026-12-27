@@ -431,7 +431,7 @@ class Parser:
                                     }
                                     # all_matched_dsas |= set([x.dsa for x in matched_dsas])
                                     adv_mets[met_ns][met_sev]["dsa"]["notfixed" if fixed_el["Version"] == "None" else "fixed"] += 1
-                                elif "nodsa" in distro_record:
+                                elif "nodsa" in distro_record and distro_record.get("nodsa_reason") == "ignored":
                                     fixed_el["VendorAdvisory"] = {"NoAdvisory": True}
                                     adv_mets[met_ns][met_sev]["nodsa"]["notfixed" if fixed_el["Version"] == "None" else "fixed"] += 1
                                 else:

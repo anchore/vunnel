@@ -119,6 +119,66 @@ class TestParser:
             assert all(x.get("Vulnerability", {}).get("Description") is not None for x in vuln_dict.values())
         assert not subject.logger.exception.called, "no exceptions should be logged"
 
+    def test_nodsa_reason_no_advisory(self, tmpdir, disable_get_requests, auto_fake_fixdate_finder):
+        import json
+
+        subject = parser.Parser(workspace=workspace.Workspace(tmpdir, "test", create=True))
+        subject.logger = MagicMock()
+
+        sample_json = {
+            "example-pkg": {
+                "CVE-2026-0001": {
+                    "description": "no-dsa without reason",
+                    "releases": {
+                        "bookworm": {
+                            "status": "open",
+                            "urgency": "low",
+                            "nodsa": "Minor issue",
+                        }
+                    },
+                },
+                "CVE-2026-0002": {
+                    "description": "postponed no-dsa",
+                    "releases": {
+                        "bookworm": {
+                            "status": "open",
+                            "urgency": "low",
+                            "nodsa": "Minor issue",
+                            "nodsa_reason": "postponed",
+                        }
+                    },
+                },
+                "CVE-2026-0003": {
+                    "description": "ignored no-dsa",
+                    "releases": {
+                        "bookworm": {
+                            "status": "open",
+                            "urgency": "low",
+                            "nodsa": "Minor issue",
+                            "nodsa_reason": "ignored",
+                        }
+                    },
+                },
+            }
+        }
+        with open(subject.json_file_path, "w", encoding="utf-8") as f:
+            json.dump(sample_json, f)
+
+        vuln_records = subject._normalize_json(ns_cve_dsalist={})
+        bookworm = vuln_records["12"]
+
+        assert bookworm["CVE-2026-0001"]["Vulnerability"]["FixedIn"][0]["VendorAdvisory"] == {
+            "NoAdvisory": False,
+            "AdvisorySummary": [],
+        }
+        assert bookworm["CVE-2026-0002"]["Vulnerability"]["FixedIn"][0]["VendorAdvisory"] == {
+            "NoAdvisory": False,
+            "AdvisorySummary": [],
+        }
+        assert bookworm["CVE-2026-0003"]["Vulnerability"]["FixedIn"][0]["VendorAdvisory"] == {
+            "NoAdvisory": True,
+        }
+
     def test_get_legacy_records(self, tmpdir, helpers, disable_get_requests, mock_legacy_db, auto_fake_fixdate_finder):
         ws = workspace.Workspace(tmpdir, "test", create=True)
         subject = parser.Parser(workspace=ws)
