@@ -311,6 +311,21 @@ tests:
       - redhat:distro:redhat:9
       - redhat:distro:redhat:10
 
+  # TODO: enable once a public test image with Seal Security sealed packages is pinned and labeled. The gate needs:
+  # - an image digest with sealed packages of both naming schemes (e.g. requests 2.31.0+sp2 and seal-requests)
+  # - a grype release with the seal OSV transformer and search rules
+  # expected namespaces would be of the form seal:language:python-seal (renamed packages and sealed PyPI, Maven and
+  # Packagist versions) and seal:language:javascript (sealed npm, Go, RubyGems and NuGet versions)
+  # - provider: seal
+  #   use_cache: true
+  #   additional_providers:
+  #     - name: github
+  #       use_cache: true
+  #   images:
+  #     - <seal sealed-package test image digest>
+  #   validations:
+  #     - *default-validations
+
   - provider: sles
     use_cache: true
     additional_trigger_globs:
