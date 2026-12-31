@@ -525,12 +525,13 @@ class TestGetNestedVulnerabilities:
         assert len(result) == 6
 
     def test_paginates_vulncursor_does_not_match(self, advisories, fake_get_query):
-        # request goes out, comes back but the ghsaId doesn't match, no new
-        # vulnerabilities are added
+        # request goes out, comes back but the ghsaId doesn't match: this must
+        # fail loudly rather than silently truncating the advisory at the
+        # first 100 vulnerability entries
         responses = [advisories(False, True)]
         fake_get_query(return_values=responses)
-        result = parser.get_vulnerabilities("secret", "ghsa-aaaa", "2019", "vulncursor", "CurSor")
-        assert len(result) == 0
+        with pytest.raises(RuntimeError, match="ghsa-aaaa"):
+            parser.get_vulnerabilities("secret", "ghsa-aaaa", "2019", "vulncursor", "CurSor")
 
     def test_paginates_with_cursor_empty(self, advisories, fake_get_query):
         responses = [advisories(False, False)]
@@ -540,10 +541,10 @@ class TestGetNestedVulnerabilities:
         # request even though there isn't another cursor
         assert len(result) == 3
 
-    def test_no_vulns_no_cursor(self, advisory, fake_get_query):
-        advisory = advisory(False)
-        advisory["data"]["securityAdvisory"]["vulnerabilities"]["nodes"] = []
-        responses = [advisory]
+    def test_no_vulns_no_cursor(self, advisories, fake_get_query):
+        response = advisories(False, False)
+        response["data"]["securityAdvisories"]["nodes"][0]["vulnerabilities"]["nodes"] = []
+        responses = [response]
         fake_get_query(return_values=responses)
         result = parser.get_vulnerabilities("secret", "GHSA-mh6f-8j2x-4483", "2019", "vulncursor", "CurSor")
         assert len(result) == 0
@@ -585,6 +586,60 @@ class TestParser:
         p = parser.Parser(workspace.Workspace(root=tmpdir.strpath, name="test", create=True), "secret")
         result = list(p.get())
         assert len(result) == 1
+
+    def test_get_fetches_extra_vulnerabilities_for_advisory_on_non_last_page(
+        self, monkeypatch, tmpdir, auto_fake_fixdate_finder
+    ):
+        # Regression test: an advisory with more than 100 vulnerability
+        # entries on a page that is not the last page must still get its
+        # remaining entries. The subquery has to re-query the page the
+        # advisory was found on, not the next page.
+        def vuln(name):
+            return {"package": {"ecosystem": "PIP", "name": name}, "firstPatchedVersion": None, "vulnerableVersionRange": "< 1.0"}
+
+        def node(ghsa, names, vuln_next=False):
+            return {
+                "ghsaId": ghsa,
+                "classification": "GENERAL",
+                "summary": "summary",
+                "severity": "HIGH",
+                "cvssSeverities": None,
+                "identifiers": [{"type": "GHSA", "value": ghsa}],
+                "references": [],
+                "vulnerabilities": {
+                    "pageInfo": {"endCursor": "vuln-cursor", "hasNextPage": vuln_next},
+                    "nodes": [vuln(name) for name in names],
+                },
+                "publishedAt": "2026-01-01T00:00:00Z",
+                "updatedAt": "2026-01-01T00:00:00Z",
+                "withdrawnAt": None,
+            }
+
+        def page(nodes, has_next, end_cursor):
+            return {
+                "data": {
+                    "securityAdvisories": {
+                        "nodes": nodes,
+                        "pageInfo": {"endCursor": end_cursor, "hasNextPage": has_next, "hasPreviousPage": False, "startCursor": None},
+                    }
+                }
+            }
+
+        def fake_get_query(token, query, *args, **kwargs):
+            if "vuln-cursor" in query:
+                # subquery: only the first page (no parent cursor) holds GHSA-big
+                if 'after: "page-2-cursor"' in query.split("vulnerabilities(")[0]:
+                    return page([node("GHSA-other", ["pkg-z"])], False, None)
+                return page([node("GHSA-big", ["pkg-c"])], False, None)
+            if 'after: "page-2-cursor"' in query:
+                return page([node("GHSA-other", ["pkg-z"])], False, None)
+            return page([node("GHSA-big", ["pkg-a", "pkg-b"], vuln_next=True)], True, "page-2-cursor")
+
+        monkeypatch.setattr(parser, "get_query", fake_get_query)
+        p = parser.Parser(workspace.Workspace(root=tmpdir.strpath, name="test", create=True), "secret")
+        result = list(p.get())
+        big = next(r for r in result if r.data["ghsaId"] == "GHSA-big")
+        assert [n["package"]["name"] for n in big.data["vulnerabilities"]["nodes"]] == ["pkg-a", "pkg-b", "pkg-c"]
 
     def test_has_next_page_with_advisories(self, advisories, fake_get_query, tmpdir, auto_fake_fixdate_finder):
         fake_get_query([advisories(), advisories(has_next_page=True)])
