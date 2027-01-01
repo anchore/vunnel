@@ -200,6 +200,34 @@ def test_parse(tmpdir, helpers, input_file, expected, auto_fake_fixdate_finder):
     assert vulnerabilities == expected
 
 
+def test_parser_merges_packages_of_the_same_cve(helpers, disable_get_requests, monkeypatch, auto_fake_fixdate_finder):
+    workspace = helpers.provider_workspace_helper(name=Provider.name())
+    p = Provider(root=workspace.root, config=Config(allow_versions=["3.0"]))
+
+    mock_data_path = helpers.local_dir("test-fixtures/azure-linux-multiple-packages-3.0-oval.xml")
+    monkeypatch.setattr(p.parser, "_download", lambda *args, **kwargs: [mock_data_path])
+
+    actual = {
+        name: (payload["Vulnerability"]["Severity"], [f["Name"] for f in payload["Vulnerability"]["FixedIn"]])
+        for _, name, payload in p.parser.get()
+    }
+
+    # the record gets the highest severity of its definitions
+    assert actual == {
+        "CVE-2026-107493": ("High", ["openssl", "edk2"]),
+        "CVE-2026-109619": ("Critical", ["php-cli", "php"]),
+    }
+
+
+def test_merge_by_id_skips_repeated_entries(helpers, auto_fake_fixdate_finder):
+    mock_data_path = helpers.local_dir("test-fixtures/azure-linux-truncated-3.0-oval.xml")
+    subject = MarinerXmlFile(mock_data_path, logger=logging.getLogger("test_pariner"), fixdater=auto_fake_fixdate_finder)
+
+    merged = parser.merge_by_id([*subject.vulnerabilities(), *subject.vulnerabilities()])
+
+    assert merged == list(subject.vulnerabilities())
+
+
 def test_provider_schema(helpers, disable_get_requests, monkeypatch, auto_fake_fixdate_finder):
     workspace = helpers.provider_workspace_helper(name=Provider.name())
 

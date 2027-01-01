@@ -14,7 +14,7 @@ from vunnel.utils.vulnerability import FixAvailability, FixedIn, Vulnerability
 
 if TYPE_CHECKING:
     import logging
-    from collections.abc import Generator
+    from collections.abc import Generator, Iterable
     from types import TracebackType
 
     from vunnel.workspace import Workspace
@@ -24,6 +24,28 @@ LESS_THAN = "less than"
 GREATER_THAN = "greater than"
 
 IGNORED_PATCHABLE_VALUES = ["Not Applicable"]
+
+SEVERITY_ORDER = ["Low", "Medium", "High", "Critical"]
+
+
+def severity_rank(severity: str) -> int:
+    return SEVERITY_ORDER.index(severity) if severity in SEVERITY_ORDER else -1
+
+
+def merge_by_id(vulnerabilities: Iterable[Vulnerability]) -> list[Vulnerability]:
+    """
+    The feed has a separate definition for each package, but results are stored by vulnerability ID, so all packages
+    of a vulnerability have to be in one record. The record gets the highest severity of its definitions.
+    """
+    merged: dict[str, Vulnerability] = {}
+    for vuln in vulnerabilities:
+        existing = merged.get(vuln.Name)
+        if existing is None:
+            merged[vuln.Name] = vuln
+            continue
+        existing.FixedIn.extend(f for f in vuln.FixedIn if f not in existing.FixedIn)
+        existing.Severity = max(existing.Severity, vuln.Severity, key=severity_rank)
+    return list(merged.values())
 
 
 class MarinerXmlFile:
@@ -305,5 +327,5 @@ class Parser:
     def get(self) -> Generator[tuple[str, str, dict[str, dict[str, Any]]]]:
         for oval_file_path in self._download():
             parsed_file = MarinerXmlFile(oval_file_path, self.logger, self.fixdater)
-            for v in parsed_file.vulnerabilities():
+            for v in merge_by_id(parsed_file.vulnerabilities()):
                 yield v.NamespaceName, v.Name, v.to_payload()

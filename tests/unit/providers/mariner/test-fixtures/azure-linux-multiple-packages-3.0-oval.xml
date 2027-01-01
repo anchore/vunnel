@@ -1,0 +1,125 @@
+<oval_definitions xmlns="http://oval.mitre.org/XMLSchema/oval-definitions-5" xmlns:oval="http://oval.mitre.org/XMLSchema/oval-common-5" xmlns:linux-def="http://oval.mitre.org/XMLSchema/oval-definitions-5#linux" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://oval.mitre.org/XMLSchema/oval-common-5 https://oval.mitre.org/language/version5.11/ovaldefinition/complete/oval-common-schema.xsd http://oval.mitre.org/XMLSchema/oval-definitions-5 https://oval.mitre.org/language/version5.11/ovaldefinition/complete/oval-definitions-schema.xsd http://oval.mitre.org/XMLSchema/oval-definitions-5#linux https://oval.mitre.org/language/version5.11/ovaldefinition/complete/linux-definitions-schema.xsd ">
+  <generator>
+    <oval:product_name>Azure Linux OVAL Definition Generator</oval:product_name>
+    <oval:product_version>17</oval:product_version>
+    <oval:schema_version>5.11</oval:schema_version>
+    <oval:timestamp>2024-05-08T12:04:07.046098262Z</oval:timestamp>
+    <oval:content_version>1715169847</oval:content_version>
+  </generator>
+  <definitions>
+    <definition class="vulnerability" id="oval:com.microsoft.azurelinux:def:115844" version="1">
+      <metadata>
+        <title>CVE-2026-107493 affecting package openssl for versions less than 3.3.7-9</title>
+        <affected family="unix">
+          <platform>Azure Linux</platform>
+        </affected>
+        <reference ref_id="CVE-2026-107493" ref_url="https://nvd.nist.gov/vuln/detail/CVE-2026-107493" source="CVE"/>
+        <patchable>true</patchable>
+        <advisory_date>2026-11-30T19:57:38Z</advisory_date>
+        <advisory_id>115844-1</advisory_id>
+        <severity>High</severity>
+        <description>CVE-2026-107493 affecting package openssl for versions less than 3.3.7-9. A patched version of the package is available.</description>
+      </metadata>
+      <criteria operator="AND">
+        <criterion comment="Package openssl is earlier than 3.3.7-9, affected by CVE-2026-107493" test_ref="oval:com.microsoft.azurelinux:tst:115844000"/>
+      </criteria>
+    </definition>
+    <definition class="vulnerability" id="oval:com.microsoft.azurelinux:def:115793" version="1">
+      <metadata>
+        <title>CVE-2026-107493 affecting package edk2 for versions less than 20240524git3e722403cd16-23</title>
+        <affected family="unix">
+          <platform>Azure Linux</platform>
+        </affected>
+        <reference ref_id="CVE-2026-107493" ref_url="https://nvd.nist.gov/vuln/detail/CVE-2026-107493" source="CVE"/>
+        <patchable>true</patchable>
+        <advisory_date>2026-11-30T19:57:38Z</advisory_date>
+        <advisory_id>115793-1</advisory_id>
+        <severity>High</severity>
+        <description>CVE-2026-107493 affecting package edk2 for versions less than 20240524git3e722403cd16-23. A patched version of the package is available.</description>
+      </metadata>
+      <criteria operator="AND">
+        <criterion comment="Package edk2 is earlier than 20240524git3e722403cd16-23, affected by CVE-2026-107493" test_ref="oval:com.microsoft.azurelinux:tst:115793000"/>
+      </criteria>
+    </definition>
+    <definition class="vulnerability" id="oval:com.microsoft.azurelinux:def:112312" version="1">
+      <metadata>
+        <title>CVE-2026-109619 affecting package php-cli for versions less than 8.3.35-2</title>
+        <affected family="unix">
+          <platform>Azure Linux</platform>
+        </affected>
+        <reference ref_id="CVE-2026-109619" ref_url="https://nvd.nist.gov/vuln/detail/CVE-2026-109619" source="CVE"/>
+        <patchable>true</patchable>
+        <advisory_date>2026-10-21T00:00:00Z</advisory_date>
+        <advisory_id>112312-1</advisory_id>
+        <severity>High</severity>
+        <description>CVE-2026-109619 affecting package php-cli for versions less than 8.3.35-2. A patched version of the package is available.</description>
+      </metadata>
+      <criteria operator="AND">
+        <criterion comment="Package php-cli is earlier than 8.3.35-2, affected by CVE-2026-109619" test_ref="oval:com.microsoft.azurelinux:tst:112312000"/>
+      </criteria>
+    </definition>
+    <definition class="vulnerability" id="oval:com.microsoft.azurelinux:def:109818" version="3">
+      <metadata>
+        <title>CVE-2026-109619 affecting package php for versions less than 8.3.35-2</title>
+        <affected family="unix">
+          <platform>Azure Linux</platform>
+        </affected>
+        <reference ref_id="CVE-2026-109619" ref_url="https://nvd.nist.gov/vuln/detail/CVE-2026-109619" source="CVE"/>
+        <patchable>true</patchable>
+        <advisory_date>2026-10-21T14:07:57Z</advisory_date>
+        <advisory_id>109818-3</advisory_id>
+        <severity>Critical</severity>
+        <description>CVE-2026-109619 affecting package php for versions less than 8.3.35-2. A patched version of the package is available.</description>
+      </metadata>
+      <criteria operator="AND">
+        <criterion comment="Package php is earlier than 8.3.35-2, affected by CVE-2026-109619" test_ref="oval:com.microsoft.azurelinux:tst:109818000"/>
+      </criteria>
+    </definition>
+  </definitions>
+  <tests>
+    <linux-def:rpminfo_test check="at least one" comment="Package openssl is earlier than 3.3.7-9, affected by CVE-2026-107493" id="oval:com.microsoft.azurelinux:tst:115844000" version="1">
+      <linux-def:object object_ref="oval:com.microsoft.azurelinux:obj:115844001"/>
+      <linux-def:state state_ref="oval:com.microsoft.azurelinux:ste:115844002"/>
+    </linux-def:rpminfo_test>
+    <linux-def:rpminfo_test check="at least one" comment="Package edk2 is earlier than 20240524git3e722403cd16-23, affected by CVE-2026-107493" id="oval:com.microsoft.azurelinux:tst:115793000" version="1">
+      <linux-def:object object_ref="oval:com.microsoft.azurelinux:obj:115793001"/>
+      <linux-def:state state_ref="oval:com.microsoft.azurelinux:ste:115793002"/>
+    </linux-def:rpminfo_test>
+    <linux-def:rpminfo_test check="at least one" comment="Package php-cli is earlier than 8.3.35-2, affected by CVE-2026-109619" id="oval:com.microsoft.azurelinux:tst:112312000" version="1">
+      <linux-def:object object_ref="oval:com.microsoft.azurelinux:obj:112312001"/>
+      <linux-def:state state_ref="oval:com.microsoft.azurelinux:ste:112312002"/>
+    </linux-def:rpminfo_test>
+    <linux-def:rpminfo_test check="at least one" comment="Package php is earlier than 8.3.35-2, affected by CVE-2026-109619" id="oval:com.microsoft.azurelinux:tst:109818000" version="2">
+      <linux-def:object object_ref="oval:com.microsoft.azurelinux:obj:109818001"/>
+      <linux-def:state state_ref="oval:com.microsoft.azurelinux:ste:109818002"/>
+    </linux-def:rpminfo_test>
+  </tests>
+  <objects>
+    <linux-def:rpminfo_object id="oval:com.microsoft.azurelinux:obj:115844001" version="1">
+      <linux-def:name>openssl</linux-def:name>
+    </linux-def:rpminfo_object>
+    <linux-def:rpminfo_object id="oval:com.microsoft.azurelinux:obj:115793001" version="1">
+      <linux-def:name>edk2</linux-def:name>
+    </linux-def:rpminfo_object>
+    <linux-def:rpminfo_object id="oval:com.microsoft.azurelinux:obj:112312001" version="1">
+      <linux-def:name>php-cli</linux-def:name>
+    </linux-def:rpminfo_object>
+    <linux-def:rpminfo_object id="oval:com.microsoft.azurelinux:obj:109818001" version="2">
+      <linux-def:name>php</linux-def:name>
+    </linux-def:rpminfo_object>
+  </objects>
+  <states>
+    <linux-def:rpminfo_state id="oval:com.microsoft.azurelinux:ste:115844002" version="1">
+      <linux-def:evr datatype="evr_string" operation="less than">0:3.3.7-9.azl3</linux-def:evr>
+    </linux-def:rpminfo_state>
+    <linux-def:rpminfo_state id="oval:com.microsoft.azurelinux:ste:115793002" version="1">
+      <linux-def:evr datatype="evr_string" operation="less than">0:20240524git3e722403cd16-23.azl3</linux-def:evr>
+    </linux-def:rpminfo_state>
+    <linux-def:rpminfo_state id="oval:com.microsoft.azurelinux:ste:112312002" version="1">
+      <linux-def:evr datatype="evr_string" operation="less than">0:8.3.35-2.azl3</linux-def:evr>
+    </linux-def:rpminfo_state>
+    <linux-def:rpminfo_state id="oval:com.microsoft.azurelinux:ste:109818002" version="2">
+      <linux-def:evr datatype="evr_string" operation="less than">0:8.3.35-2.azl3</linux-def:evr>
+    </linux-def:rpminfo_state>
+  </states>
+</oval_definitions>
