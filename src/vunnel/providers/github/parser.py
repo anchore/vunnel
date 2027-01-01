@@ -125,7 +125,7 @@ class Parser:
 
         return get_query(self.token, query, self.download_timeout, self.api_url)
 
-    def _parse(self, data):
+    def _parse(self, data, page_cursor=None):
         """
         Load JSON from `self.json_file`, extract values from interesting fields.
         Sample output from GraphQL request:
@@ -197,7 +197,7 @@ class Parser:
                     ghsaId,
                     self.timestamp,
                     subquery_cursor,
-                    parent_cursor=self.cursor,
+                    parent_cursor=page_cursor,
                 )
                 current_vulnerabilities = node_data.get("vulnerabilities", {}).get("nodes", [])
                 current_vulnerabilities.extend(extra_vulnerabilities)
@@ -239,13 +239,17 @@ class Parser:
             if "errors" in data:
                 raise RuntimeError(f"Error downloading advisories: {data['errors']}")
 
+            # the cursor used to fetch this page: _parse() needs it to re-query
+            # this same page for advisories with more than 100 vulnerabilities,
+            # so capture it before advancing self.cursor to the next page
+            page_cursor = self.cursor
             page_info = data["data"]["securityAdvisories"]["pageInfo"]
             if page_info["hasNextPage"]:
                 self.cursor = has_cursor = page_info.get("endCursor")
             else:
                 has_cursor = False
 
-            advisories = self._parse(data)
+            advisories = self._parse(data, page_cursor)
             for advisory in advisories:
                 record = self.db.create(advisory.data["ghsaId"])
                 record.commit(advisory.data)
@@ -501,6 +505,10 @@ def get_vulnerabilities(token, ghsaId, timestamp, vuln_cursor, parent_cursor):
         query = graphql_advisories(parent_cursor, timestamp, vuln_cursor)
         data = get_query(token, query)
         advisory = get_advisory(ghsaId, data)
+        if not advisory:
+            # silently returning no extra vulnerabilities here would truncate
+            # the advisory at 100 entries; fail loudly instead
+            raise RuntimeError(f"advisory {ghsaId} not found when fetching additional vulnerabilities")
 
         # data will retrieve the 100 advisories that the parent cursor
         # initially got, we must find the specific advisory needed for
