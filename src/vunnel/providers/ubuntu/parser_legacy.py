@@ -24,6 +24,7 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from vunnel.tool import fixdate
 
+from .os_downconvert import SOURCE_PACKAGE_ARCH
 
 namespace = "ubuntu"
 ubuntu_pkg_version_format = "dpkg"
@@ -116,6 +117,10 @@ class Vulnerability(JsonifierMixin):
 
 
 class FixedIn(JsonifierMixin):
+    # Set only on an affected entry (see os_downconvert), so a not-affected
+    # entry is emitted without the key.
+    Arch: str
+
     def __init__(self) -> None:
         self.Name: str | None = None
         self.NamespaceName: str | None = None
@@ -323,6 +328,7 @@ def map_parsed(  # noqa: C901, PLR0912, PLR0915
             pkg.VendorAdvisory = {"NoAdvisory": False}
         pkg.VersionFormat = ubuntu_pkg_version_format
         pkg.NamespaceName = namespace_name
+        pkg.Arch = SOURCE_PACKAGE_ARCH
         r.FixedIn.append(pkg)
 
         # Promote severity using any per-package priority.
