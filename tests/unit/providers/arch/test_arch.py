@@ -5,6 +5,7 @@ from unittest.mock import MagicMock, patch
 
 from vunnel.utils import jsonio
 import pytest
+import requests
 
 from vunnel import result
 from vunnel.providers.arch import Config, Provider
@@ -419,13 +420,10 @@ class TestArchParser:
 
         parser = Parser(ws=mock_workspace, url="https://security.archlinux.org/all.json", timeout=30)
 
-        def mock_fetch_and_cache(asa_id):
-            parser._asa_date_cache[asa_id] = ASA_MOCK_DATES.get(asa_id)  # noqa: SLF001
-
         with (
             patch.object(parser, "_download"),
             patch.object(parser, "_load", return_value=data),
-            patch.object(parser, "_fetch_and_cache_asa_date", side_effect=mock_fetch_and_cache),
+            patch.object(parser, "_fetch_asa_dates", return_value=ASA_MOCK_DATES),
         ):
             records = list(parser.parse())
             assert len(records) == 1
@@ -455,14 +453,10 @@ class TestArchParser:
 
         parser = Parser(ws=mock_workspace, url="https://security.archlinux.org/all.json", timeout=30)
 
-        def mock_fetch_and_cache(asa_id):
-            # Simulate fetch failure by caching None
-            parser._asa_date_cache[asa_id] = None  # noqa: SLF001
-
         with (
             patch.object(parser, "_download"),
             patch.object(parser, "_load", return_value=data),
-            patch.object(parser, "_fetch_and_cache_asa_date", side_effect=mock_fetch_and_cache),
+            patch.object(parser, "_fetch_asa_dates", return_value=ASA_MOCK_DATES),
         ):
             records = list(parser.parse())
             assert len(records) == 1
@@ -501,59 +495,66 @@ class TestArchParser:
             assert fixed_in["Available"]["Date"] == "2024-01-01"
             assert fixed_in["Available"]["Kind"] == "first-observed"
 
-    def test_prefetch_populates_cache(self, mock_workspace):
-        """Test that prefetch populates the cache for later lookup."""
+    def test_fetch_asa_dates(self, mock_workspace):
+        """Test that all ASA dates are read from the advisory index with a single request."""
         parser = Parser(ws=mock_workspace, url="https://security.archlinux.org/all.json", timeout=30)
 
         mock_response = MagicMock()
-        mock_response.text = "Arch Linux Security Advisory ASA-202401-01\nDate    : 2024-01-15\nSeverity: High"
+        mock_response.json.return_value = [
+            {"name": "ASA-202401-1", "date": "2024-01-15", "group": "AVG-1", "package": "curl"},
+            {"name": "ASA-202401-2", "date": "2024-01-20", "group": "AVG-2", "package": "openssl"},
+        ]
 
         with patch("vunnel.utils.http_wrapper.get", return_value=mock_response) as mock_get:
-            # Prefetch should make HTTP request and populate cache
-            parser._fetch_and_cache_asa_date("ASA-202401-01")  # noqa: SLF001
-            assert mock_get.call_count == 1
+            dates = parser._fetch_asa_dates()  # noqa: SLF001
 
-            # Cache lookup should return the prefetched value
-            result = parser._get_cached_asa_date("ASA-202401-01")  # noqa: SLF001
-            assert result == "2024-01-15"
-            assert mock_get.call_count == 1  # No additional HTTP call
+        assert dates == {"ASA-202401-1": "2024-01-15", "ASA-202401-2": "2024-01-20"}
+        assert mock_get.call_count == 1
+        assert mock_get.call_args[0][0] == "https://security.archlinux.org/advisory/json"
 
-    def test_fetch_asa_date_validates_id_format(self, mock_workspace):
-        """Test that invalid ASA ID formats are rejected without making HTTP requests."""
-        parser = Parser(ws=mock_workspace, url="https://security.archlinux.org/all.json", timeout=30)
-
-        with patch("vunnel.utils.http_wrapper.get") as mock_get:
-            # Invalid formats should not trigger HTTP requests
-            parser._fetch_and_cache_asa_date("invalid-id")  # noqa: SLF001
-            parser._fetch_and_cache_asa_date("ASA-1234567890-1")  # noqa: SLF001 (first part too long - 10 digits)
-            parser._fetch_and_cache_asa_date("ASA-202401-12345678901")  # noqa: SLF001 (second part too long - 11 digits)
-            parser._fetch_and_cache_asa_date("asa-202401-01")  # noqa: SLF001 (lowercase)
-            parser._fetch_and_cache_asa_date("ASA-202401-01; rm -rf /")  # noqa: SLF001 (injection attempt)
-
-            # No HTTP requests should have been made
-            assert mock_get.call_count == 0
-
-            # All invalid IDs should be cached as None
-            assert parser._asa_date_cache.get("invalid-id") is None  # noqa: SLF001
-            assert parser._asa_date_cache.get("ASA-1234567890-1") is None  # noqa: SLF001
-            assert parser._asa_date_cache.get("ASA-202401-12345678901") is None  # noqa: SLF001
-            assert parser._asa_date_cache.get("asa-202401-01") is None  # noqa: SLF001
-
-    def test_fetch_asa_date_accepts_valid_id_format(self, mock_workspace):
-        """Test that valid ASA ID formats are accepted (1-9 digits allowed)."""
+    def test_fetch_asa_dates_skips_malformed_entries(self, mock_workspace):
+        """Test that malformed advisory entries are ignored."""
         parser = Parser(ws=mock_workspace, url="https://security.archlinux.org/all.json", timeout=30)
 
         mock_response = MagicMock()
-        mock_response.text = "Date    : 2024-01-15"
+        mock_response.json.return_value = [
+            {"name": "ASA-202401-1", "date": "2024-01-15"},
+            {"name": "ASA-202401-2", "date": None},
+            {"name": "ASA-202401-3", "date": "yesterday"},
+            {"name": "ASA-202401-4"},
+            {"date": "2024-01-15"},
+            "ASA-202401-5",
+        ]
 
-        with patch("vunnel.utils.http_wrapper.get", return_value=mock_response) as mock_get:
-            # Valid formats: ASA-{1-9 digits}-NN
-            parser._fetch_and_cache_asa_date("ASA-1-01")  # noqa: SLF001 (1 digit)
-            parser._fetch_and_cache_asa_date("ASA-202401-01")  # noqa: SLF001 (6 digits - typical)
-            parser._fetch_and_cache_asa_date("ASA-123456789-01")  # noqa: SLF001 (9 digits)
+        with patch("vunnel.utils.http_wrapper.get", return_value=mock_response):
+            assert parser._fetch_asa_dates() == {"ASA-202401-1": "2024-01-15"}  # noqa: SLF001
 
-            # HTTP requests should have been made for valid IDs
-            assert mock_get.call_count == 3
+    @pytest.mark.parametrize(
+        "error",
+        [
+            requests.ConnectionError("Connection refused"),
+            requests.HTTPError("429 Too Many Requests"),
+        ],
+    )
+    def test_fetch_asa_dates_request_failure(self, mock_workspace, error):
+        """Test that a failed request results in no dates instead of an error."""
+        parser = Parser(ws=mock_workspace, url="https://security.archlinux.org/all.json", timeout=30)
+
+        with patch("vunnel.utils.http_wrapper.get", side_effect=error):
+            assert parser._fetch_asa_dates() == {}  # noqa: SLF001
+
+    def test_fetch_asa_dates_invalid_response(self, mock_workspace):
+        """Test that a non-JSON or non-list response results in no dates instead of an error."""
+        parser = Parser(ws=mock_workspace, url="https://security.archlinux.org/all.json", timeout=30)
+
+        not_json = MagicMock()
+        not_json.json.side_effect = requests.exceptions.JSONDecodeError("Expecting value", "", 0)
+        not_list = MagicMock()
+        not_list.json.return_value = {"error": "unavailable"}
+
+        with patch("vunnel.utils.http_wrapper.get", side_effect=[not_json, not_list]):
+            assert parser._fetch_asa_dates() == {}  # noqa: SLF001
+            assert parser._fetch_asa_dates() == {}  # noqa: SLF001
 
     def test_get_best_asa_date_returns_earliest(self, mock_workspace):
         """Test that _get_best_asa_date returns the earliest date from multiple advisories."""
@@ -566,126 +567,44 @@ class TestArchParser:
         result = parser._get_best_asa_date(["ASA-202401-02", "ASA-202401-01"])  # noqa: SLF001
         assert result == "2024-01-15"  # Should return earliest
 
-    def test_prefetch_asa_dates_populates_cache_for_batch(self, mock_workspace):
-        """Test that _prefetch_asa_dates populates cache for all ASAs in data."""
-        parser = Parser(ws=mock_workspace, url="https://security.archlinux.org/all.json", timeout=30)
-
-        # Test data with multiple fixed vulnerabilities having advisories
-        test_data = [
-            {"fixed": "1.0", "status": "Fixed", "advisories": ["ASA-202401-01", "ASA-202401-02"]},
-            {"fixed": "2.0", "status": "Fixed", "advisories": ["ASA-202401-03"]},
-            {"fixed": None, "status": "Not affected", "advisories": ["ASA-202401-04"]},  # Should be skipped
-        ]
-
-        def mock_get(url, **kwargs):
-            response = MagicMock()
-            if "ASA-202401-01" in url:
-                response.text = "Date    : 2024-01-15"
-            elif "ASA-202401-02" in url:
-                response.text = "Date    : 2024-01-20"
-            elif "ASA-202401-03" in url:
-                response.text = "Date    : 2024-01-25"
-            else:
-                response.text = "No date"
-            return response
-
-        with patch("vunnel.utils.http_wrapper.get", side_effect=mock_get):
-            with patch("time.sleep"):  # Don't actually sleep in tests
-                parser._prefetch_asa_dates(test_data, max_workers=2, batch_size=10)  # noqa: SLF001
-
-        # Verify cache was populated for fixed vulnerabilities only
-        assert parser._asa_date_cache.get("ASA-202401-01") == "2024-01-15"  # noqa: SLF001
-        assert parser._asa_date_cache.get("ASA-202401-02") == "2024-01-20"  # noqa: SLF001
-        assert parser._asa_date_cache.get("ASA-202401-03") == "2024-01-25"  # noqa: SLF001
-        assert "ASA-202401-04" not in parser._asa_date_cache  # noqa: SLF001
-
-    def test_prefetch_asa_dates_handles_partial_failures(self, mock_workspace):
-        """Test that prefetch continues when some fetches fail."""
+    def test_prefetch_asa_dates_populates_cache(self, mock_workspace):
+        """Test that _prefetch_asa_dates caches dates for ASAs of fixed vulnerabilities only."""
         parser = Parser(ws=mock_workspace, url="https://security.archlinux.org/all.json", timeout=30)
 
         test_data = [
-            {"fixed": "1.0", "status": "Fixed", "advisories": ["ASA-202401-01", "ASA-202401-02", "ASA-202401-03"]},
+            {"fixed": "1.0", "status": "Fixed", "advisories": ["ASA-202401-1", "ASA-202401-2"]},
+            {"fixed": "2.0", "status": "Fixed", "advisories": ["ASA-202401-3"]},
+            {"fixed": None, "status": "Not affected", "advisories": ["ASA-202401-4"]},  # Should be skipped
         ]
+        dates = {
+            "ASA-202401-1": "2024-01-15",
+            "ASA-202401-2": "2024-01-20",
+            "ASA-202401-4": "2024-01-25",
+        }
 
-        call_count = 0
+        with patch.object(parser, "_fetch_asa_dates", return_value=dates) as mock_fetch:
+            parser._prefetch_asa_dates(test_data)  # noqa: SLF001
 
-        def mock_get(url, **kwargs):
-            nonlocal call_count
-            call_count += 1
-            if "ASA-202401-02" in url:
-                # Simulate network failure for one ASA
-                import requests
-                raise requests.RequestException("Connection failed")
-            response = MagicMock()
-            if "ASA-202401-01" in url:
-                response.text = "Date    : 2024-01-15"
-            elif "ASA-202401-03" in url:
-                response.text = "Date    : 2024-01-25"
-            return response
+        assert mock_fetch.call_count == 1
+        assert parser._asa_date_cache == {  # noqa: SLF001
+            "ASA-202401-1": "2024-01-15",
+            "ASA-202401-2": "2024-01-20",
+            "ASA-202401-3": None,
+        }
 
-        with patch("vunnel.utils.http_wrapper.get", side_effect=mock_get):
-            with patch("time.sleep"):
-                # Should not raise despite one failure
-                parser._prefetch_asa_dates(test_data, max_workers=2, batch_size=10)  # noqa: SLF001
-
-        # Successful fetches should be cached
-        assert parser._asa_date_cache.get("ASA-202401-01") == "2024-01-15"  # noqa: SLF001
-        assert parser._asa_date_cache.get("ASA-202401-03") == "2024-01-25"  # noqa: SLF001
-        # Failed fetch should have None in cache
-        assert parser._asa_date_cache.get("ASA-202401-02") is None  # noqa: SLF001
-        # All three should have been attempted
-        assert call_count == 3
-
-    def test_prefetch_asa_dates_rate_limits_between_batches(self, mock_workspace):
-        """Test that prefetch pauses between batches to respect rate limits."""
-        parser = Parser(ws=mock_workspace, url="https://security.archlinux.org/all.json", timeout=30)
-
-        # Create enough ASAs to span multiple batches (batch_size=2 for testing)
-        test_data = [
-            {"fixed": "1.0", "status": "Fixed", "advisories": ["ASA-202401-01", "ASA-202401-02", "ASA-202401-03", "ASA-202401-04", "ASA-202401-05"]},
-        ]
-
-        def mock_get(url, **kwargs):
-            response = MagicMock()
-            response.text = "Date    : 2024-01-15"
-            return response
-
-        with patch("vunnel.utils.http_wrapper.get", side_effect=mock_get):
-            with patch("time.sleep") as mock_sleep:
-                parser._prefetch_asa_dates(test_data, max_workers=2, batch_size=2)  # noqa: SLF001
-
-                # With 5 ASAs and batch_size=2, we have 3 batches: [2, 2, 1]
-                # Sleep should be called between batches (not after the last one)
-                assert mock_sleep.call_count == 2
-                # Each sleep should be 1.0 second
-                for call in mock_sleep.call_args_list:
-                    assert call[0][0] == 1.0
-
-    def test_prefetch_asa_dates_executes_all_fetches_in_batch(self, mock_workspace):
-        """Test that prefetch executes all fetches within a batch using thread pool."""
+    def test_prefetch_asa_dates_without_advisories(self, mock_workspace):
+        """Test that no request is made when no fixed vulnerability references an ASA."""
         parser = Parser(ws=mock_workspace, url="https://security.archlinux.org/all.json", timeout=30)
 
         test_data = [
-            {"fixed": "1.0", "status": "Fixed", "advisories": ["ASA-202401-01", "ASA-202401-02", "ASA-202401-03"]},
+            {"fixed": "1.0", "status": "Fixed", "advisories": []},
+            {"fixed": None, "status": "Vulnerable", "advisories": ["ASA-202401-1"]},
         ]
 
-        fetched_urls = []
+        with patch("vunnel.utils.http_wrapper.get") as mock_get:
+            parser._prefetch_asa_dates(test_data)  # noqa: SLF001
 
-        def mock_get(url, **kwargs):
-            fetched_urls.append(url)
-            response = MagicMock()
-            response.text = "Date    : 2024-01-15"
-            return response
-
-        with patch("vunnel.utils.http_wrapper.get", side_effect=mock_get):
-            with patch("time.sleep"):
-                parser._prefetch_asa_dates(test_data, max_workers=3, batch_size=10)  # noqa: SLF001
-
-        # Verify all ASAs were fetched
-        assert len(fetched_urls) == 3
-        assert any("ASA-202401-01" in url for url in fetched_urls)
-        assert any("ASA-202401-02" in url for url in fetched_urls)
-        assert any("ASA-202401-03" in url for url in fetched_urls)
+        assert mock_get.call_count == 0
 
 
 class TestArchProvider:
@@ -759,11 +678,8 @@ def test_provider_schema(helpers, disable_get_requests, monkeypatch, auto_fake_f
     monkeypatch.setattr(p.parser, "_download", lambda: None)
     monkeypatch.setattr(p.parser, "_load", lambda: test_data)
 
-    # Mock ASA date fetching - populate cache like real prefetch does
-    def mock_fetch_and_cache(asa_id):
-        p.parser._asa_date_cache[asa_id] = ASA_MOCK_DATES.get(asa_id)
-
-    monkeypatch.setattr(p.parser, "_fetch_and_cache_asa_date", mock_fetch_and_cache)
+    # Mock ASA date fetching
+    monkeypatch.setattr(p.parser, "_fetch_asa_dates", lambda: ASA_MOCK_DATES)
 
     p.update(None)
 
@@ -786,11 +702,8 @@ def test_provider_via_snapshot(helpers, disable_get_requests, monkeypatch, auto_
     monkeypatch.setattr(p.parser, "_download", lambda: None)
     monkeypatch.setattr(p.parser, "_load", lambda: test_data)
 
-    # Mock ASA date fetching - populate cache like real prefetch does
-    def mock_fetch_and_cache(asa_id):
-        p.parser._asa_date_cache[asa_id] = ASA_MOCK_DATES.get(asa_id)
-
-    monkeypatch.setattr(p.parser, "_fetch_and_cache_asa_date", mock_fetch_and_cache)
+    # Mock ASA date fetching
+    monkeypatch.setattr(p.parser, "_fetch_asa_dates", lambda: ASA_MOCK_DATES)
 
     p.update(None)
 
